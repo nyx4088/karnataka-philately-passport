@@ -1916,6 +1916,7 @@ function applyLang(){
   if (typeof renderDistricts === "function") renderDistricts();
   if (typeof renderRivals === "function" && rivalProfile) renderRivals();
   if (typeof renderPhotoMeter === "function") renderPhotoMeter();
+  if (typeof refreshTermBanner === "function") refreshTermBanner();
 }
 function dispName(l){ return (state.lang === "kn" && l.kn_name) ? l.kn_name : l.name; }
     $("btnReset").onclick = async () => {
@@ -1997,6 +1998,7 @@ async function rivalRestore(){
     if (!prof) throw new Error("no profile");
     rivalUser = session.user;
     rivalProfile = prof;
+    try { localStorage.setItem("sq_rivals_ever_joined", "1"); } catch(e){}
     renderRivalProfile();
   } catch(e){
     console.warn("rivals restore:", e.message);
@@ -2027,7 +2029,7 @@ async function rivalJoin(){
       prof = np;
     }
     rivalProfile = prof;
-    try { localStorage.setItem("sq_rivals_joined", "1"); } catch(e){}
+    try { localStorage.setItem("sq_rivals_joined", "1"); localStorage.setItem("sq_rivals_ever_joined", "1"); localStorage.removeItem("sq_rivals_dropped"); } catch(e){}
     renderRivalProfile();
     renderRivalJoinState();
     // one-time cleanup: photos uploaded before sharing became opt-in
@@ -2048,7 +2050,9 @@ async function rivalUpload(){
   if (btn) btn.disabled = true;
   try {
     if (!rivalUser || !sb){ toast(t("rivals.upload_failed")); return; }
-    const ok = await doRivalSync();
+    /* must-rejoin flip: a dropped account must join again before uploading */
+    if (!RIVAL_AUTO_RETURN && rivalDroppedMarker()){ toast(t("rivals.removed_note")); renderRivalJoinState(); return; }
+    const ok = await doRivalSync(true);
     if (ok){
       try { localStorage.setItem("sq_rivals_uploaded", "1"); } catch(e){}
       renderRivalJoinState();
@@ -2061,15 +2065,26 @@ async function rivalUpload(){
 }
 /* single owner of join/upload/profile visibility in the Rivals tab */
 function renderRivalJoinState(){
+  /* terminated accounts show the terminated card instead of the join panel */
+  const termd = rivalTerminatedDate();
+  const termCard = $("rivalTerminated");
+  if (termCard){
+    termCard.style.display = termd ? "block" : "none";
+    if (termd) $("rivalTerminatedBody").textContent = t("term.terminated_body", { date: termd });
+  }
   const joined = !!(rivalUser && rivalProfile);
   const uploaded = joined && rivalsUploaded();
-  $("rivalJoinPanel").style.display = joined ? "none" : "block";
-  $("rivalProfile").style.display = joined ? "block" : "none";
-  $("rivalAdd").style.display = joined ? "block" : "none";
-  $("rivalFriendsHead").style.display = joined ? "block" : "none";
-  $("rivalFriends").style.display = joined ? "block" : "none";
-  $("rivalUploadPanel").style.display = (joined && !uploaded) ? "block" : "none";
-  $("rivalLiveNote").style.display = (joined && uploaded) ? "block" : "none";
+  /* must-rejoin flip: a dropped self is treated as not joined until they join again */
+  const droppedSelf = !RIVAL_AUTO_RETURN && joined && uploaded && rivalProfile && !rivalIsActive(state.visited, rivalProfile.created_at);
+  const effJoined = joined && !termd && !droppedSelf;
+  const effUploaded = effJoined && uploaded;
+  $("rivalJoinPanel").style.display = (termd || effJoined) ? "none" : "block";
+  $("rivalProfile").style.display = effJoined ? "block" : "none";
+  $("rivalAdd").style.display = effJoined ? "block" : "none";
+  $("rivalFriendsHead").style.display = effJoined ? "block" : "none";
+  $("rivalFriends").style.display = effJoined ? "block" : "none";
+  $("rivalUploadPanel").style.display = (effJoined && !effUploaded) ? "block" : "none";
+  $("rivalLiveNote").style.display = (effJoined && effUploaded) ? "block" : "none";
 }
 function renderRivalProfile(){
   /* visibility is owned by renderRivalJoinState(); this only fills content */
@@ -2104,6 +2119,7 @@ async function rivalLeave(){
     localStorage.removeItem("sq_rivals_uploaded");
     localStorage.removeItem("sq_photo_cleanup");
     localStorage.removeItem("sq_shared_photos");
+    localStorage.removeItem("sq_rivals_ever_joined");
   } catch(_){}
   rivalUser = null; rivalProfile = null;
   renderRivalJoinState();
@@ -2148,8 +2164,11 @@ function rivalSync(){
   clearTimeout(syncT);
   syncT = setTimeout(doRivalSync, 1500);
 }
-async function doRivalSync(){
+async function doRivalSync(force){
   try {
+    /* must-rejoin flip: background syncs stay blocked while a dropped marker is
+       set; only an explicit re-upload (force) after rejoining may sync again */
+    if (!force && !RIVAL_AUTO_RETURN && rivalDroppedMarker()) return false;
     const visited = Object.keys(state.visited).map(Number);
     const visited_dates = {};
     Object.keys(state.visited).forEach(n => { visited_dates[n] = state.visited[n]; });
@@ -2168,6 +2187,7 @@ async function doRivalSync(){
       if (!error) shared[p.n] = 1;
     }
     localStorage.setItem("sq_shared_photos", JSON.stringify(shared));
+    checkCompletion().catch(()=>{});
     return true;
   } catch(e){ console.warn("rival sync:", e.message); return false; }
 }
@@ -2193,6 +2213,168 @@ async function rivalRemovePhotos(ns){
     toast(t("toast.del_fail"));
   }
 }
+/* ================= Rivals lifecycle rules (preview only, NOT shipped) =================
+   Rule 1, weekly inactivity: a Rivals member with no stamp collected in a rolling
+   7-day window drops off the leaderboard and friends lists. New joiners get 7 days
+   grace from the day they joined (profiles.created_at). The drop is a soft filter
+   computed at render time from visited_dates, so nothing is deleted.
+   Rule 2, completion: at 100/100 the account is terminated 5 days after the 100th
+   stamp, with a sci-fi warning + backup nudge until then. Server-side deletion only;
+   local stamps and photos on the device are never touched. */
+const RIVAL_INACTIVE_DAYS = 7;
+const RIVAL_COMPLETE_GRACE_DAYS = 5;
+/* Return behavior (Rule 1). true = dropped members come back automatically when they
+   collect a new stamp and sync (current default, user-confirmed). Flip to false for
+   must-rejoin: a dropped member stays dropped until they tap Join Rivals again, and
+   background syncs stay blocked while the dropped marker is set. One-line flip. */
+const RIVAL_AUTO_RETURN = true;
+
+function rivalDayNum(d){
+  const p = String(d || "").split("-");
+  if (p.length !== 3) return null;
+  const ms = Date.UTC(+p[0], +p[1] - 1, +p[2]);
+  return isNaN(ms) ? null : Math.floor(ms / 86400000);
+}
+function rivalTodayNum(){
+  const n = new Date();
+  return Math.floor(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()) / 86400000);
+}
+function rivalLastStampNum(visitedDates){
+  if (!visitedDates) return null;
+  let best = null;
+  Object.values(visitedDates).forEach(d => {
+    const n = rivalDayNum(d);
+    if (n !== null && (best === null || n > best)) best = n;
+  });
+  return best;
+}
+/* Active = a stamp collected inside the rolling 7-day window, or still inside the
+   7-day grace from joining. fallbackDay is a day-number used when no stamp dates
+   exist at all (rows synced before visited_dates existed): the progress updated_at
+   date. Pass null to skip the fallback. */
+function rivalIsActive(visitedDates, joinedAt, fallbackDay){
+  const today = rivalTodayNum();
+  const last = rivalLastStampNum(visitedDates);
+  if (last !== null && today - last < RIVAL_INACTIVE_DAYS) return true;
+  if (last === null && fallbackDay !== null && fallbackDay !== undefined && today - fallbackDay < RIVAL_INACTIVE_DAYS) return true;
+  if (joinedAt){
+    const j = rivalDayNum(String(joinedAt).slice(0, 10));
+    if (j !== null && today - j < RIVAL_INACTIVE_DAYS) return true;
+  }
+  return false;
+}
+function rivalTerminatedDate(){ try { return localStorage.getItem("sq_rivals_terminated"); } catch(e){ return null; } }
+/* Set when the user joins Rivals and cleared only when the account is deleted
+   (leave / termination). Unlike sq_rivals_joined, a failed session restore does
+   not clear it, so the completion warning survives an expired session. */
+function rivalEverJoined(){ try { return localStorage.getItem("sq_rivals_ever_joined") === "1"; } catch(e){ return false; } }
+function rivalDroppedMarker(){ try { return localStorage.getItem("sq_rivals_dropped"); } catch(e){ return null; } }
+function rivalSetDroppedMarker(){
+  try { localStorage.setItem("sq_rivals_dropped", new Date().toISOString().slice(0, 10)); } catch(e){}
+}
+function rivalClearDroppedMarker(){ try { localStorage.removeItem("sq_rivals_dropped"); } catch(e){} }
+
+/* ---- Rule 2: completion termination ---- */
+function rivalCompletionDate(visitedDates){
+  if (!visitedDates) return null;
+  const dates = Object.values(visitedDates).filter(d => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d));
+  if (!dates.length) return null;
+  return dates.sort()[dates.length - 1];
+}
+function rivalTermDeadlineMs(completionDate){
+  const p = completionDate.split("-");
+  const d = new Date(+p[0], +p[1] - 1, +p[2], 23, 59, 59, 999);
+  d.setDate(d.getDate() + RIVAL_COMPLETE_GRACE_DAYS);
+  return d.getTime();
+}
+function rivalTermDeadlineDate(completionDate){
+  return new Date(rivalTermDeadlineMs(completionDate)).toISOString().slice(0, 10);
+}
+function rivalTermState(){
+  if (visitedCount() < 100) return null;
+  const comp = rivalCompletionDate(state.visited);
+  if (!comp) return null;
+  const deadline = rivalTermDeadlineMs(comp);
+  return { completion: comp, deadlineDate: rivalTermDeadlineDate(comp), deadline, overdue: Date.now() > deadline };
+}
+let termTimer = null;
+function termCountdownText(deadline){
+  let ms = deadline - Date.now();
+  if (ms < 0) ms = 0;
+  const s = Math.floor(ms / 1000);
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
+  const pad = n => String(n).padStart(2, "0");
+  return (d > 0 ? t("term.days_left", { n: d }) + "  " : "") + pad(h) + ":" + pad(m) + ":" + pad(sec);
+}
+function stopTermTimer(){ if (termTimer){ clearInterval(termTimer); termTimer = null; } }
+/* Measure the banner and shift the tab views down by its height so no content
+   hides behind it; also re-fits the map, which caches its size. */
+function termSizeFix(){
+  const b = $("termBanner"); if (!b) return;
+  if (b.style.display !== "none") document.body.style.setProperty("--termH", b.offsetHeight + "px");
+  setTimeout(()=>{ try{ if (typeof map !== "undefined" && map) map.invalidateSize(); }catch(e){} }, 60);
+}
+window.addEventListener("resize", () => { if (document.body.classList.contains("has-term")) termSizeFix(); });
+function renderTermBanner(st){
+  const b = $("termBanner"); if (!b) return;
+  if (!st){ b.style.display = "none"; stopTermTimer(); document.body.classList.remove("has-term"); document.body.style.removeProperty("--termH"); termSizeFix(); return; }
+  b.style.display = "block";
+  $("termBody").textContent = t("term.body", { date: st.deadlineDate });
+  const tick = () => {
+    const cd = $("termCountdown"); if (!cd) return;
+    cd.textContent = termCountdownText(st.deadline);
+    if (Date.now() > st.deadline){ stopTermTimer(); checkCompletion().catch(()=>{}); }
+  };
+  tick();
+  stopTermTimer();
+  termTimer = setInterval(tick, 1000);
+  document.body.classList.add("has-term");
+  termSizeFix();
+}
+function refreshTermBanner(){ renderTermBanner(rivalTermState()); }
+/* Runs on app open and after every successful sync. Shows the warning while the
+   5-day grace is running; once it is over, deletes the server account (profile,
+   progress + friend links cascade, shared photos) via the same steps as the
+   manual opt-out. Local stamps and photos are never touched. */
+async function checkCompletion(){
+  const st = rivalTermState();
+  /* The warning shows whenever the user completed 100/100 and ever had a Rivals
+     account. The ever-joined marker survives an expired session (a failed
+     restore clears the joined flag), so the banner cannot vanish just because
+     termination could not run yet: it stays up and retries on the next open. */
+  if (!st || (!rivalsJoined() && !rivalEverJoined())){ renderTermBanner(null); return; }
+  renderTermBanner(st);
+  if (!st.overdue) return;
+  if (!(await rivalEnsureLib())) return;
+  if (!rivalUser){ await rivalRestore().catch(()=>{}); }
+  if (!rivalUser || !rivalProfile) return;
+  await rivalTerminateAccount();
+}
+async function rivalTerminateAccount(){
+  if (!rivalUser || !rivalProfile || !sb) return false;
+  const uid = rivalUser.id;
+  try {
+    try { await rivalRemovePhotos(); } catch(e){ console.warn("terminate: photos", e.message); }
+    try { await sb.from("profiles").delete().eq("id", uid); } catch(e){ console.warn("terminate: profile", e.message); }
+    try { await sb.auth.signOut(); } catch(e){}
+  } catch(e){ console.warn("terminate:", e.message); return false; }
+  try {
+    localStorage.removeItem("sq_rivals_joined");
+    localStorage.removeItem("sq_rivals_uploaded");
+    localStorage.removeItem("sq_photo_cleanup");
+    localStorage.removeItem("sq_shared_photos");
+    localStorage.removeItem("sq_rivals_dropped");
+    localStorage.removeItem("sq_rivals_ever_joined");
+    localStorage.setItem("sq_rivals_terminated", new Date().toISOString().slice(0, 10));
+  } catch(_){}
+  rivalUser = null; rivalProfile = null;
+  renderTermBanner(null);
+  renderRivalJoinState();
+  renderRivals();
+  return true;
+}
+{ const _teb = $("termExportBtn"); if (_teb) _teb.onclick = () => { const b = $("btnExport"); if (b) b.click(); }; }
+
 function buildRivalRow(r, i, avatarBg){
   const me = rivalUser && r.id === rivalUser.id;
   const row = document.createElement("div");
@@ -2239,6 +2421,21 @@ async function renderRivals(){
   await rivalEnsureLib();
   renderRivalJoinState();
   if (rivalsJoined() && !rivalUser){ await rivalRestore(); renderRivalJoinState(); }
+  /* Rule 1, self note: if the viewing user is currently dropped, say so here.
+     Under auto-return the note promises a comeback on the next stamp; under
+     must-rejoin it points at Join again. */
+  const _dn = $("rivalDroppedNote");
+  if (_dn){
+    let showDropped = false;
+    if (rivalsJoined() && rivalsUploaded() && rivalUser && rivalProfile && !rivalTerminatedDate()){
+      if (!rivalIsActive(state.visited, rivalProfile.created_at)){
+        showDropped = true;
+        if (RIVAL_AUTO_RETURN) rivalClearDroppedMarker(); else rivalSetDroppedMarker();
+      } else rivalClearDroppedMarker();
+    }
+    _dn.style.display = showDropped ? "block" : "none";
+    if (showDropped) _dn.textContent = t(RIVAL_AUTO_RETURN ? "rivals.dropped_note" : "rivals.removed_note");
+  }
   if (!sbReady()){
     $("rivalBoard").innerHTML = '<div class="note">'+t("rivals.not_connected")+'</div>';
     return;
@@ -2278,7 +2475,23 @@ async function renderRivals(){
       return;
     }
     const { data: board } = await sb.from("leaderboard").select("*").limit(50);
-    if (!board || !board.length){
+    /* Rule 1: drop members with no stamp in the rolling 7 days (grace: 7 days
+       from joining). visited_dates is the activity record; updated_at is the
+       fallback for rows synced before visited_dates existed. If the activity
+       fetch fails, fail open and show the board unfiltered. */
+    let activeBoard = board || [];
+    try {
+      const { data: allProg } = await sb.from("progress").select("user_id, visited_dates, updated_at").limit(100);
+      const { data: allProfs } = await sb.from("profiles").select("id, created_at").limit(100);
+      const actMap = {}; (allProg || []).forEach(p => actMap[p.user_id] = p);
+      const joinMap = {}; (allProfs || []).forEach(p => joinMap[p.id] = p.created_at);
+      activeBoard = (board || []).filter(r => {
+        const pr = actMap[r.id];
+        const fb = pr && pr.updated_at ? rivalDayNum(String(pr.updated_at).slice(0, 10)) : null;
+        return rivalIsActive(pr ? pr.visited_dates : null, joinMap[r.id], fb);
+      });
+    } catch(e){ console.warn("rivals activity filter:", e.message); }
+    if (!activeBoard.length){
       const empty = document.createElement("div");
       empty.className = "empty-state";
       empty.innerHTML = '<svg width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="var(--brand)" stroke-width="2" opacity="0.5"><circle cx="24" cy="24" r="16"/><circle cx="24" cy="24" r="10" stroke-dasharray="3 3"/><text x="24" y="29" text-anchor="middle" font-size="12" fill="var(--brand)" stroke="none">✉</text></svg>'
@@ -2286,7 +2499,7 @@ async function renderRivals(){
         + '<div class="note">' + t("rivals.empty_hint") + '</div>';
       el.appendChild(empty);
     } else {
-      board.forEach((r, i) => el.appendChild(buildRivalRow(r, i, "var(--brand)")));
+      activeBoard.forEach((r, i) => el.appendChild(buildRivalRow(r, i, "var(--brand)")));
     }
     // friends list
     if (rivalUser){
@@ -2300,12 +2513,28 @@ async function renderRivals(){
         fel.appendChild(empty);
       } else {
         const { data: fps } = await sb.from("profiles").select("id,display_name,friend_code").in("id", fids);
-        const { data: fpr } = await sb.from("progress").select("user_id,visited").in("user_id", fids);
+        const { data: fpr } = await sb.from("progress").select("user_id,visited,visited_dates,updated_at").in("user_id", fids);
+        const { data: fprof } = await sb.from("profiles").select("id,created_at").in("id", fids);
         const pmap = {}; (fpr || []).forEach(p => pmap[p.user_id] = (p.visited || []).length);
-        (fps || []).forEach(f => {
-          f.stamps = pmap[f.id] || 0;
-          fel.appendChild(buildRivalRow(f, -1, "var(--collected)"));
+        const fmap = {}; (fpr || []).forEach(p => fmap[p.user_id] = p);
+        const fcmap = {}; (fprof || []).forEach(p => fcmap[p.id] = p.created_at);
+        /* Rule 1 applies to friends too: only friends active in the last 7 days
+           (or inside their 7-day joining grace) stay listed. */
+        const activeFriends = (fps || []).filter(f => {
+          const pr = fmap[f.id];
+          const fb = pr && pr.updated_at ? rivalDayNum(String(pr.updated_at).slice(0, 10)) : null;
+          return rivalIsActive(pr ? pr.visited_dates : null, fcmap[f.id], fb);
         });
+        if (!activeFriends.length){
+          const empty = document.createElement("div");
+          empty.className = "note"; empty.textContent = t("rivals.friends_inactive");
+          fel.appendChild(empty);
+        } else {
+          activeFriends.forEach(f => {
+            f.stamps = pmap[f.id] || 0;
+            fel.appendChild(buildRivalRow(f, -1, "var(--collected)"));
+          });
+        }
       }
     }
   } catch(e){
@@ -2573,6 +2802,8 @@ try { applyLang(); } catch(e){}
 try { renderProgress(); } catch(e){ console.warn("renderProgress", e); }
 try { renderCircuits(); } catch(e){ console.warn("renderCircuits", e); }
 try { renderGrid(); } catch(e){ console.warn("renderGrid", e); }
+/* Rule 2: show the completion warning (or terminate, if the 5 days are over) */
+try { checkCompletion().catch(()=>{}); } catch(e){ console.warn("checkCompletion", e); }
 
 /* Rivals is fully opt-in: no auto-init. Nothing (account, profile, sync) happens
    until the user taps "Join" in the Rivals tab. See rivalJoin()/rivalUpload(). */
