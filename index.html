@@ -95,6 +95,13 @@ body{font-variant-numeric:tabular-nums}
 .empty-state{text-align:center;padding:32px 16px}
 .rival-row{display:flex;align-items:center;gap:12px;padding:12px 4px;border-bottom:1px solid var(--border-subtle)}
 .rival-row.self{background:rgba(169,31,38,.06);border-radius:10px;padding:12px}
+/* completion termination warning (sci-fi alert card, dark in both themes).
+   Fixed above the tab views (z 55: over the views, under sheets/modals/nav),
+   and the views shift down by the banner height so nothing hides behind it. */
+#termBanner{display:none;position:fixed;top:0;left:0;right:0;z-index:55;padding:12px 16px;border:1px solid #c0392b;border-top:none;border-radius:0 0 12px 12px;background:#1d0d0d;color:#ffe1e1}
+body.has-term .view{top:var(--termH,220px)}
+#termBanner .term-label{font-size:11px;letter-spacing:.14em;font-weight:800;color:#ffb020}
+#termBanner .term-count{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:22px;font-weight:800;color:#ffb020}
 .recent-item{flex:none;width:72px;text-align:center;cursor:pointer}
 .recent-ring{width:64px;height:64px;border-radius:50%;padding:3px;background:linear-gradient(135deg,var(--brand),var(--gold));margin:0 auto 6px}
 .recent-ring>div{width:100%;height:100%;border-radius:50%;background:var(--surface);display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:24px}
@@ -664,6 +671,15 @@ html[data-theme="dark"] #map .leaflet-control-attribution a{color:#E8DFCF}
 <main id="main" tabindex="-1">
 <h1 class="sr-only">StampQuest: the Karnataka Philately Passport tracker</h1>
 
+<!-- completion termination warning: shown when the user hits 100/100 (see checkCompletion) -->
+<div id="termBanner" role="alert" aria-live="assertive">
+  <div class="term-label" data-i18n="term.label">ACCOUNT TERMINATION WARNING</div>
+  <div class="serif" style="font-size:17px;font-weight:800;margin:6px 0 2px" data-i18n="term.title">Mission complete. 100 of 100 stamps.</div>
+  <div class="term-count" id="termCountdown">--:--:--</div>
+  <div class="note" id="termBody" style="color:#ffd7d7;margin-top:6px"></div>
+  <button class="btn primary" id="termExportBtn" style="margin-top:10px" data-i18n="term.export_btn">Export my backup now</button>
+</div>
+
 <!-- EXPLORE -->
 <section class="view active" id="view-explore">
   <div id="map"></div>
@@ -848,6 +864,11 @@ html[data-theme="dark"] #map .leaflet-control-attribution a{color:#E8DFCF}
       <button class="btn primary" id="rivalUploadBtn" data-i18n="rivals.upload_btn" style="width:100%;padding:12px;min-height:48px">Upload my progress</button>
     </div>
     <div class="note" id="rivalLiveNote" style="display:none" data-i18n="rivals.live_note">You're on the leaderboard.</div>
+    <div class="note" id="rivalDroppedNote" style="display:none"></div>
+    <div class="card" id="rivalTerminated" style="display:none">
+      <div style="font-weight:800;font-size:16px;margin-bottom:8px" data-i18n="term.terminated_title">Your StampQuest account was terminated</div>
+      <div class="note" id="rivalTerminatedBody"></div>
+    </div>
     <div class="card" id="rivalAdd" style="display:none">
       <div style="font-weight:700;margin-bottom:8px" data-i18n="rivals.add_friend">Add a friend</div>
       <div style="display:flex;gap:8px">
