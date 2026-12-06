@@ -447,7 +447,7 @@ select option { background: var(--surface); color: var(--ink); }
   .tile .tno{font-size:16px}
   .tile .pcam{width:30px;height:30px}
   .tile .check{top:8px;right:7px;width:14px;height:14px;font-size:9px}
-  .tile.visited:not(.hasphoto) .tno{font-size:15px;transform:translateX(-3px)}
+  .tile.visited:not(.hasphoto) .tno{font-size:15px;transform:translateX(-6px)} /* 3-digit numbers (100) clear the check badge: -3px still overlapped 2.9px at 360px */
   .tile.hasphoto .check{top:9px;right:9px}
   .tile.visited:not(.hasphoto) .postmark{display:none}
   .tile.hasphoto .nm{font-size:9.5px;left:6px;right:6px;bottom:10px;overflow-wrap:normal;word-break:normal;hyphens:none;letter-spacing:-.01em}
