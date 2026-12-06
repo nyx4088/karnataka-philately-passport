@@ -443,6 +443,7 @@ select option { background: var(--surface); color: var(--ink); }
   .tile .nm{font-size:10.5px;margin:auto 1px 4px;overflow-wrap:break-word;word-break:normal;hyphens:auto}
   .tile .tno{font-size:16px}
   .tile .check{top:3px;right:3px;width:15px;height:15px;font-size:10px}
+  .tile.visited .tno{transform:translateX(-6px)} /* 3-digit numbers (100) clear the check badge */
   .tile.visited:not(.hasphoto) .postmark{display:none}
 }
 .tile.planned .tno{color:var(--planned)}
