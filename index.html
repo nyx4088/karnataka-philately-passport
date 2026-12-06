@@ -218,13 +218,16 @@ html[data-theme="dark"] .hcard{background:color-mix(in srgb, var(--header-bg) 92
 .rdiv{width:24px;height:1px;background:var(--border-subtle);margin:4px 0;flex:none}
 .toast-undo{background:none;border:0;color:var(--header-gold);font-weight:700;font-size:14px;margin-left:12px;cursor:pointer;padding:4px 8px;min-height:44px}
 /* fullscreen photo viewer */
-#photoViewer{position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:1000;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .2s}
+#photoViewer{position:fixed;inset:0;background:rgba(0,0,0,.96);z-index:1000;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .2s}
 #photoViewer.open{opacity:1}
-#photoViewer #pvImg{max-width:94vw;max-height:82vh;object-fit:contain;border-radius:8px;touch-action:none;user-select:none;-webkit-user-select:none}
-#photoViewer .pv-top{position:absolute;top:0;left:0;right:0;display:flex;align-items:center;justify-content:space-between;padding:14px 16px;color:#fff;font-size:15px}
-#photoViewer #pvClose{background:rgba(255,255,255,.15);border:0;color:#fff;font-size:18px;width:44px;height:44px;border-radius:50%;cursor:pointer}
+#photoViewer #pvImg{max-width:100vw;max-height:86vh;object-fit:contain;border-radius:4px;touch-action:none;user-select:none;-webkit-user-select:none}
+#photoViewer .pv-top{position:absolute;top:0;left:0;right:0;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:calc(12px + env(safe-area-inset-top)) 16px 28px;color:#fff;font-size:15px;background:linear-gradient(to bottom,rgba(0,0,0,.7),transparent);z-index:2}
+#photoViewer #pvCap{min-width:0;display:flex;flex-direction:column;gap:2px}
+#photoViewer #pvCap b{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#photoViewer #pvCap small{font-size:12px;opacity:.75}
+#photoViewer #pvClose{flex:none;background:rgba(255,255,255,.18);border:0;color:#fff;font-size:18px;width:44px;height:44px;border-radius:50%;cursor:pointer}
 #photoViewer .pv-nav{position:absolute;top:50%;left:0;right:0;transform:translateY(-50%);display:flex;justify-content:space-between;padding:0 8px;pointer-events:none}
-#photoViewer .pv-nav button{pointer-events:auto;background:rgba(255,255,255,.15);border:0;color:#fff;font-size:32px;width:52px;height:52px;border-radius:50%;cursor:pointer;line-height:1}
+#photoViewer .pv-nav button{pointer-events:auto;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.25);color:#fff;font-size:28px;width:44px;height:44px;border-radius:50%;cursor:pointer;line-height:1}
 #remoteViewer{position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:1000;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .2s}
 #remoteViewer.open{opacity:1}
 #remoteViewer #rvImg{max-width:94vw;max-height:82vh;object-fit:contain;border-radius:8px;cursor:pointer}
@@ -345,10 +348,10 @@ body.sheet-open .mapctl{display:none}
 #nav{position:fixed;z-index:800;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--border-subtle);
   display:flex;padding:6px 4px calc(8px + env(safe-area-inset-bottom));transition:background-color .6s ease}
 #nav button{flex:1;background:none;border:0;color:var(--ink-2);font-size:12px;font-weight:700;display:flex;
-  flex-direction:column;align-items:center;gap:3px;padding:8px 0 6px;min-height:56px;box-shadow:inset 0 3px 0 transparent}
-#nav button svg{width:23px;height:23px;opacity:.75}
-#nav button.on{color:var(--brand);box-shadow:inset 0 3px 0 var(--brand)}
-#nav button.on svg{opacity:1;fill:currentColor}
+  flex-direction:column;align-items:center;gap:3px;padding:4px 0 4px;min-height:56px}
+#nav button svg{width:24px;height:24px;box-sizing:content-box;padding:4px 16px;border-radius:16px;opacity:.8;transition:background-color .2s ease}
+#nav button.on{color:var(--brand);box-shadow:none}
+#nav button.on svg{opacity:1;stroke-width:2.1;background:color-mix(in srgb,var(--brand) 14%,transparent)}
 
 /* ---------- generic ---------- */
 h3.sec{font-size:17px;margin:22px 0 10px;letter-spacing:.5px;margin-bottom:12px}
@@ -407,23 +410,23 @@ select option { background: var(--surface); color: var(--ink); }
 .tilegrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:6px}
 .tile{position:relative;aspect-ratio:3/4;background:var(--locked-fill);border:1.5px solid var(--border-subtle);border-radius:6px;
   display:flex;flex-direction:column;align-items:center;justify-content:flex-start;
-  padding:12px 6px 10px;min-width:0;width:100%;cursor:pointer;
+  padding:14px 6px 12px;min-width:0;width:100%;cursor:pointer;
   transition:background-color .6s ease;
-  --hole:radial-gradient(circle 4px,#000 4px,transparent 4.6px);
-  -webkit-mask:var(--hole) left top/20px 12px repeat-x,var(--hole) left bottom/20px 12px repeat-x,
-    var(--hole) left top/12px 20px repeat-y,var(--hole) right top/12px 20px repeat-y,linear-gradient(#000,#000);
-  -webkit-mask-composite:xor;
-  mask:var(--hole) left top/20px 12px repeat-x,var(--hole) left bottom/20px 12px repeat-x,
-    var(--hole) left top/12px 20px repeat-y,var(--hole) right top/12px 20px repeat-y,linear-gradient(#000,#000);
-  mask-composite:exclude}
+  --hole:radial-gradient(circle 3px,#000 2.6px,transparent 3.2px);
+  -webkit-mask:linear-gradient(#000,#000),var(--hole) left top/14px 8px repeat-x,var(--hole) left bottom/14px 8px repeat-x,
+    var(--hole) left 0 top 7px/8px 14px repeat-y,var(--hole) right 0 top 7px/8px 14px repeat-y;
+  -webkit-mask-composite:destination-out,source-over,source-over,source-over,source-over;
+  mask:linear-gradient(#000,#000),var(--hole) left top/14px 8px repeat-x,var(--hole) left bottom/14px 8px repeat-x,
+    var(--hole) left 0 top 7px/8px 14px repeat-y,var(--hole) right 0 top 7px/8px 14px repeat-y;
+  mask-composite:subtract,add,add,add,add}
 .tile .tno{font-family:var(--font-mono);font-weight:500;font-size:20px;line-height:1.2;color:var(--ink-2);text-align:center;flex:none}
 .tile .nm{font-size:12px;line-height:1.3;color:var(--ink-2);text-align:center;margin:auto 4px 6px;
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;max-width:100%;min-height:2.6em;overflow-wrap:break-word}
 .tile .pcam{position:relative;display:flex;align-items:center;justify-content:center;width:32px;height:32px;flex:none;
-  color:var(--ink-2);border-radius:8px;margin-bottom:auto}
+  color:var(--ink-2);border-radius:50%;margin-bottom:auto;border:1.5px dashed var(--border-strong);background:color-mix(in srgb,var(--surface) 60%,transparent)}
 .tile .pcam::after{content:"";position:absolute;top:-6px;left:-6px;right:-6px;bottom:-6px;}
 .tile .pcam svg{display:block}
-.tile.visited .pcam{color:var(--brand)}
+.tile.visited .pcam{color:var(--brand);border-color:var(--brand)}
 .tile.visited{background:var(--surface);background:color-mix(in srgb,var(--collected) 22%,var(--surface));
   border:1.5px solid var(--collected)}
 .tile.visited .tno{color:var(--collected)}
@@ -439,12 +442,15 @@ select option { background: var(--surface); color: var(--ink); }
 .tile.planned{border:1.5px dashed var(--planned);background:var(--surface)}
 /* phones: the decorative postmark covered the office number and the 5-column tiles split names mid-word */
 @media (max-width:520px){
-  .tile{padding:10px 3px 8px}
+  .tile{padding:12px 4px 10px}
   .tile .nm{font-size:10.5px;margin:auto 1px 4px;overflow-wrap:break-word;word-break:normal;hyphens:auto}
   .tile .tno{font-size:16px}
-  .tile .check{top:3px;right:3px;width:15px;height:15px;font-size:10px}
-  .tile.visited .tno{transform:translateX(-6px)} /* 3-digit numbers (100) clear the check badge */
+  .tile .pcam{width:30px;height:30px}
+  .tile .check{top:8px;right:7px;width:14px;height:14px;font-size:9px}
+  .tile.visited:not(.hasphoto) .tno{font-size:15px;transform:translateX(-3px)}
+  .tile.hasphoto .check{top:9px;right:9px}
   .tile.visited:not(.hasphoto) .postmark{display:none}
+  .tile.hasphoto .nm{font-size:9.5px;left:6px;right:6px;bottom:10px;overflow-wrap:normal;word-break:normal;hyphens:none;letter-spacing:-.01em}
 }
 .tile.planned .tno{color:var(--planned)}
 .drow{display:flex;justify-content:space-between;font-size:12px;padding:7px 2px;border-bottom:1px dashed var(--border-subtle)}
@@ -489,25 +495,13 @@ select option { background: var(--surface); color: var(--ink); }
 /* tile with photo: full-bleed, perforated stamp shape */
 .tile .tphoto{position:absolute;inset:0;background-size:cover;background-position:center;display:none;z-index:0}
 .tile.hasphoto .tphoto{display:block}
-.tile.hasphoto{
-  --hole:radial-gradient(circle 5px,#000 5px,transparent 5.6px);
-  -webkit-mask:var(--hole) left top/24px 14px repeat-x,var(--hole) left bottom/24px 14px repeat-x,
-    var(--hole) left top/14px 24px repeat-y,var(--hole) right top/14px 24px repeat-y,linear-gradient(#000,#000);
-  -webkit-mask-composite:xor;
-  mask:var(--hole) left top/24px 14px repeat-x,var(--hole) left bottom/24px 14px repeat-x,
-    var(--hole) left top/14px 24px repeat-y,var(--hole) right top/14px 24px repeat-y,linear-gradient(#000,#000);
-  mask-composite:exclude;
-}
 .tile.hasphoto::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;
-  background:linear-gradient(to top,rgba(0,0,0,.72) 0%,rgba(0,0,0,.28) 42%,transparent 68%)}
-.tile.hasphoto .tno,.tile.hasphoto .nm{position:absolute;z-index:2;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.6)}
-.tile.hasphoto .tno{top:8px;left:0;right:0;margin:0;font-size:13px;font-weight:600}
-.tile.hasphoto .nm{bottom:8px;left:8px;right:8px;margin:0;font-size:12px;font-weight:600;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.tile.hasphoto .pcam{position:absolute;z-index:3;left:6px;top:6px;width:32px;height:32px;margin:0;
-  background:color-mix(in srgb, var(--surface) 82%, transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
-  border:1px solid var(--border-subtle);border-radius:50%;color:var(--ink)}
-.tile.hasphoto .pcam::after{inset:-6px}
-.tile.hasphoto .check{z-index:3}
+  background:linear-gradient(to top,rgba(0,0,0,.78) 0%,rgba(0,0,0,.3) 38%,transparent 62%),linear-gradient(to bottom,rgba(0,0,0,.25) 0%,transparent 28%)}
+.tile.hasphoto .tno,.tile.hasphoto .nm{position:absolute;z-index:2;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.7)}
+.tile.hasphoto .tno{top:11px;left:11px;right:auto;margin:0;font-size:11px;font-weight:700;line-height:1;padding:3px 7px;border-radius:10px;background:rgba(0,0,0,.5);text-shadow:none;letter-spacing:.02em}
+.tile.hasphoto .nm{bottom:11px;left:11px;right:11px;margin:0;font-size:11.5px;font-weight:700;text-align:left;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:0}
+.tile.hasphoto .pcam{display:none}
+.tile.hasphoto .check{z-index:3;top:9px;right:9px}
 .tile.hasphoto .postmark{display:none}
 /* visited without photo: postmark away from camera */
 .tile.visited:not(.hasphoto) .postmark{top:6px;right:6px;left:auto;transform:rotate(8deg);opacity:.55;font-size:12px}
@@ -528,44 +522,49 @@ select option { background: var(--surface); color: var(--ink); }
 .cbody.open{display:block}
 @media (prefers-reduced-motion:reduce){.chev{transition:none}}
 /* themed circuit headers */
+.chead::after{display:none!important}
+.ctitle{display:flex;align-items:center;gap:10px;min-width:0;position:relative;z-index:1}
+.cicon{width:34px;height:34px;flex:none;border-radius:50%;background:rgba(255,255,255,.55);display:flex;align-items:center;justify-content:center;color:var(--ink)}
+.cicon svg{width:20px;height:20px}
+html[data-theme="dark"] .cicon{background:rgba(255,255,255,.12)}
 .chead{border-radius:10px;padding:8px 10px;margin:-2px}
 .chead .serif,.chead .cmeta .note{position:relative;z-index:1}
 [data-region="Coastal"] .chead{background:linear-gradient(135deg,#CFE6EA,#9CC9D4)}
 [data-region="Coastal"] .chead::after{content:"";position:absolute;right:88px;top:50%;transform:translateY(-50%);width:72px;height:40px;opacity:.08;
   background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 72 40'%3E%3Cpath d='M0 12 Q18 4 36 12 T72 12' fill='none' stroke='%230F3A44' stroke-width='2'/%3E%3Cpath d='M0 24 Q18 16 36 24 T72 24' fill='none' stroke='%230F3A44' stroke-width='2'/%3E%3Cpath d='M0 36 Q18 28 36 36 T72 36' fill='none' stroke='%230F3A44' stroke-width='2'/%3E%3C/svg%3E") no-repeat center;background-size:contain}
 [data-region="Coastal"] .chead .serif,[data-region="Coastal"] .chead .note{color:#0F3A44}
-[data-region="Coastal"] .chev{color:#0F3A44}
+[data-region="Coastal"] .chev,[data-region="Coastal"] .cicon{color:#0F3A44}
 [data-region="Malnad"] .chead{background:linear-gradient(135deg,#D3E4CB,#9FC29A)}
 [data-region="Malnad"] .chead::after{content:"";position:absolute;right:88px;top:50%;transform:translateY(-50%);width:60px;height:44px;opacity:.08;
   background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 44'%3E%3Cpath d='M30 4 L38 20 L30 16 L22 20 Z' fill='%231E3D22'/%3E%3Cpath d='M14 18 L20 30 L14 27 L8 30 Z' fill='%231E3D22'/%3E%3Cpath d='M46 18 L52 30 L46 27 L40 30 Z' fill='%231E3D22'/%3E%3Crect x='28' y='20' width='4' height='20' fill='%231E3D22'/%3E%3C/svg%3E") no-repeat center;background-size:contain}
 [data-region="Malnad"] .chead .serif,[data-region="Malnad"] .chead .note{color:#1E3D22}
-[data-region="Malnad"] .chev{color:#1E3D22}
+[data-region="Malnad"] .chev,[data-region="Malnad"] .cicon{color:#1E3D22}
 [data-region="Mysuru region"] .chead{background:linear-gradient(135deg,#F1DFB0,#D9B36A)}
 [data-region="Mysuru region"] .chead::after{content:"";position:absolute;right:88px;top:50%;transform:translateY(-50%);width:64px;height:40px;opacity:.08;
   background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 40'%3E%3Cpath d='M8 36 L8 16 Q16 4 24 16 L24 36 Z' fill='none' stroke='%234A2C0E' stroke-width='2'/%3E%3Cpath d='M28 36 L28 12 Q32 6 36 12 L36 36 Z' fill='none' stroke='%234A2C0E' stroke-width='2'/%3E%3Cpath d='M40 36 L40 16 Q48 4 56 16 L56 36 Z' fill='none' stroke='%234A2C0E' stroke-width='2'/%3E%3C/svg%3E") no-repeat center;background-size:contain}
 [data-region="Mysuru region"] .chead .serif,[data-region="Mysuru region"] .chead .note{color:#4A2C0E}
-[data-region="Mysuru region"] .chev{color:#4A2C0E}
+[data-region="Mysuru region"] .chev,[data-region="Mysuru region"] .cicon{color:#4A2C0E}
 [data-region="Bengaluru region"] .chead{background:linear-gradient(135deg,#D9DDEA,#AEB8D4)}
 [data-region="Bengaluru region"] .chead::after{content:"";position:absolute;right:88px;top:50%;transform:translateY(-50%);width:68px;height:40px;opacity:.08;
   background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 68 40'%3E%3Crect x='6' y='18' width='10' height='18' fill='none' stroke='%231F2A4A' stroke-width='2'/%3E%3Crect x='20' y='10' width='12' height='26' fill='none' stroke='%231F2A4A' stroke-width='2'/%3E%3Crect x='36' y='22' width='10' height='14' fill='none' stroke='%231F2A4A' stroke-width='2'/%3E%3Crect x='50' y='14' width='12' height='22' fill='none' stroke='%231F2A4A' stroke-width='2'/%3E%3C/svg%3E") no-repeat center;background-size:contain}
 [data-region="Bengaluru region"] .chead .serif,[data-region="Bengaluru region"] .chead .note{color:#1F2A4A}
-[data-region="Bengaluru region"] .chev{color:#1F2A4A}
+[data-region="Bengaluru region"] .chev,[data-region="Bengaluru region"] .cicon{color:#1F2A4A}
 [data-region="North Karnataka"] .chead{background:linear-gradient(135deg,#EBD3B5,#D1A06C)}
 [data-region="North Karnataka"] .chead::after{content:"";position:absolute;right:88px;top:50%;transform:translateY(-50%);width:64px;height:40px;opacity:.08;
   background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 40'%3E%3Cellipse cx='20' cy='26' rx='14' ry='10' fill='none' stroke='%234A2A12' stroke-width='2'/%3E%3Cellipse cx='44' cy='22' rx='12' ry='9' fill='none' stroke='%234A2A12' stroke-width='2'/%3E%3Cellipse cx='32' cy='32' rx='10' ry='6' fill='none' stroke='%234A2A12' stroke-width='2'/%3E%3C/svg%3E") no-repeat center;background-size:contain}
 [data-region="North Karnataka"] .chead .serif,[data-region="North Karnataka"] .chead .note{color:#4A2A12}
-[data-region="North Karnataka"] .chev{color:#4A2A12}
+[data-region="North Karnataka"] .chev,[data-region="North Karnataka"] .cicon{color:#4A2A12}
 /* dark theme: deeper desaturated */
 html[data-theme="dark"] [data-region="Coastal"] .chead{background:linear-gradient(135deg,#1E3A42,#2A4F58)}
-html[data-theme="dark"] [data-region="Coastal"] .chead .serif,html[data-theme="dark"] [data-region="Coastal"] .chead .note,html[data-theme="dark"] [data-region="Coastal"] .chev{color:#CFE6EA}
+html[data-theme="dark"] [data-region="Coastal"] .chead .serif,html[data-theme="dark"] [data-region="Coastal"] .chead .note,html[data-theme="dark"] [data-region="Coastal"] .chev,html[data-theme="dark"] [data-region="Coastal"] .cicon{color:#CFE6EA}
 html[data-theme="dark"] [data-region="Malnad"] .chead{background:linear-gradient(135deg,#223A24,#2F5232)}
-html[data-theme="dark"] [data-region="Malnad"] .chead .serif,html[data-theme="dark"] [data-region="Malnad"] .chead .note,html[data-theme="dark"] [data-region="Malnad"] .chev{color:#D3E4CB}
+html[data-theme="dark"] [data-region="Malnad"] .chead .serif,html[data-theme="dark"] [data-region="Malnad"] .chead .note,html[data-theme="dark"] [data-region="Malnad"] .chev,html[data-theme="dark"] [data-region="Malnad"] .cicon{color:#D3E4CB}
 html[data-theme="dark"] [data-region="Mysuru region"] .chead{background:linear-gradient(135deg,#4A3418,#5E4423)}
-html[data-theme="dark"] [data-region="Mysuru region"] .chead .serif,html[data-theme="dark"] [data-region="Mysuru region"] .chead .note,html[data-theme="dark"] [data-region="Mysuru region"] .chev{color:#F1DFB0}
+html[data-theme="dark"] [data-region="Mysuru region"] .chead .serif,html[data-theme="dark"] [data-region="Mysuru region"] .chead .note,html[data-theme="dark"] [data-region="Mysuru region"] .chev,html[data-theme="dark"] [data-region="Mysuru region"] .cicon{color:#F1DFB0}
 html[data-theme="dark"] [data-region="Bengaluru region"] .chead{background:linear-gradient(135deg,#232A44,#2F3A5C)}
-html[data-theme="dark"] [data-region="Bengaluru region"] .chead .serif,html[data-theme="dark"] [data-region="Bengaluru region"] .chead .note,html[data-theme="dark"] [data-region="Bengaluru region"] .chev{color:#D9DDEA}
+html[data-theme="dark"] [data-region="Bengaluru region"] .chead .serif,html[data-theme="dark"] [data-region="Bengaluru region"] .chead .note,html[data-theme="dark"] [data-region="Bengaluru region"] .chev,html[data-theme="dark"] [data-region="Bengaluru region"] .cicon{color:#D9DDEA}
 html[data-theme="dark"] [data-region="North Karnataka"] .chead{background:linear-gradient(135deg,#4A2E18,#5E3D22)}
-html[data-theme="dark"] [data-region="North Karnataka"] .chead .serif,html[data-theme="dark"] [data-region="North Karnataka"] .chead .note,html[data-theme="dark"] [data-region="North Karnataka"] .chev{color:#EBD3B5}
+html[data-theme="dark"] [data-region="North Karnataka"] .chead .serif,html[data-theme="dark"] [data-region="North Karnataka"] .chead .note,html[data-theme="dark"] [data-region="North Karnataka"] .chev,html[data-theme="dark"] [data-region="North Karnataka"] .cicon{color:#EBD3B5}
 .chead{position:relative;overflow:hidden}
 .chead:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 
@@ -627,14 +626,19 @@ html[data-theme="dark"] #map .leaflet-control-attribution a{color:#E8DFCF}
   text-align:left;padding:0;overflow:hidden;z-index:6}
 .tile.expanded>:not(.tdetail):not(.tphoto){display:none}
 .tile .tdetail{display:none}
-.tile.expanded .tdetail{display:flex;flex-direction:column;gap:10px;padding:14px;position:relative;z-index:1}
+.tile.expanded .tdetail{display:flex;flex-direction:column;gap:10px;padding:18px 16px 16px;position:relative;z-index:1}
 .td-head{display:flex;align-items:center;gap:10px}
 .td-no{font-family:var(--font-mono);font-size:22px;font-weight:700;color:var(--brand);flex:none}
 .td-titles{flex:1;min-width:0}
 .td-titles b{display:block;font-size:16px;line-height:1.3}
 .td-titles span{font-size:12px;color:var(--ink-2)}
-.td-photo{height:118px;border-radius:10px;background-color:var(--locked-fill);background-size:cover;background-position:center;display:none;flex:none}
+.tile.expanded{background:var(--surface);border-color:var(--collected)}
+.tile.expanded .tphoto,.tile.expanded::after{display:none}
+.td-photo{position:relative;width:100%;padding:0;border:0;aspect-ratio:4/3;max-height:260px;border-radius:12px;background-color:var(--locked-fill);background-size:cover;background-position:center;display:none;flex:none;cursor:zoom-in;overflow:hidden;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)}
 .td-photo.has{display:block}
+.td-zoom{position:absolute;right:8px;bottom:8px;display:inline-flex;align-items:center;gap:5px;background:rgba(0,0,0,.6);color:#fff;font-size:11.5px;font-weight:700;padding:5px 10px;border-radius:14px}
+.td-when{display:block;color:var(--collected);font-weight:600;margin-top:2px}
+.td-photobtn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%}
 .td-fact{font-size:13px;color:var(--ink-2);margin:0;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .td-actions{margin-top:auto}
 
@@ -1059,11 +1063,11 @@ html[data-theme="dark"] #map .leaflet-control-attribution a{color:#E8DFCF}
 </main>
 
 <nav id="nav" data-i18n-aria="nav.aria" aria-label="Main navigation">
-  <button data-tab="explore" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-5.6-7-11a7 7 0 1 1 14 0c0 5.4-7 11-7 11z"/><circle cx="12" cy="10" r="2.6"/></svg>Explore</button>
-  <button data-tab="circuits"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="18" r="2.4"/><circle cx="18" cy="6" r="2.4"/><path d="M8.4 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.4" stroke-dasharray="3 2.4"/></svg>Circuits</button>
-  <button data-tab="passport"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="3.5" width="12" height="17" rx="1.5"/><path d="M9 8.5h6M9 12h6M9 15.5h4"/></svg>Passport</button>
-  <button data-tab="rivals"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21v-2a4 4 0 0 1 4-4h0a4 4 0 0 1 4 4v2"/><circle cx="12" cy="7" r="4"/><path d="M17 11l2 2 4-4"/></svg>Rivals</button>
-  <button data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h9M17.5 8H20M4 16h3.5M12 16h8"/><circle cx="15" cy="8" r="2.2"/><circle cx="9.5" cy="16" r="2.2"/></svg>Settings</button>
+  <button data-tab="explore" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4 3 6.5V20l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></svg>Explore</button>
+  <button data-tab="circuits"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="18.5" r="2.2"/><path d="M7.7 18.5H14a3 3 0 0 0 0-6H9.5a3 3 0 0 1 0-6H12" stroke-dasharray="2.6 2.4"/><path d="M18 12.5s-3.5-2.9-3.5-5.6a3.5 3.5 0 0 1 7 0c0 2.7-3.5 5.6-3.5 5.6z"/><circle cx="18" cy="6.9" r="1.2"/></svg>Circuits</button>
+  <button data-tab="passport"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><circle cx="12" cy="10" r="3.2"/><path d="M12 6.8v6.4M8.8 10h6.4M8.5 17h7"/></svg>Passport</button>
+  <button data-tab="rivals"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5a1 1 0 0 0-1 1c0 2.2 1.6 3.6 4 3.8M16 6h3a1 1 0 0 1 1 1c0 2.2-1.6 3.6-4 3.8"/><path d="M12 13v4M10 17h4v3M8.5 20h7"/></svg>Rivals</button>
+  <button data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</button>
 </nav>
 
 <!-- bottom sheet -->

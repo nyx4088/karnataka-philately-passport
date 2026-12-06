@@ -528,11 +528,17 @@ const flipOK = () => !REDUCED && typeof gsap === "function" && typeof Flip !== "
 function tileDetailHTML(l){
   const st = statusOf(l.n);
   const stTxt = st === "visited" ? t("sheet.status_visited") : t("sheet.status_" + st);
+  const vd = state.visited[l.n];
+  let when = "";
+  if (vd){ const d = parseYMD(vd); if (d) when = d.toLocaleDateString(state.lang === "kn" ? "kn-IN" : "en-IN", { day:"numeric", month:"short", year:"numeric" }); }
+  const hasPh = !!tilePhotoURLs[l.n];
   return '<div class="td-head"><span class="td-no">'+l.n+'</span>'+
-    '<div class="td-titles"><b>'+esc(dispName(l))+'</b><span>'+esc(tDistrict(l.district))+' · '+esc(l.pin)+'</span></div>'+
+    '<div class="td-titles"><b>'+esc(dispName(l))+'</b><span>'+esc(tDistrict(l.district))+' · '+esc(l.pin)+'</span>'+
+      (when ? '<span class="td-when">'+esc(t("tile.stamped_on", { d: when }))+'</span>' : '')+'</div>'+
     '<span class="badge '+st+'">'+esc(stTxt)+'</span></div>'+
-    '<div class="td-photo" data-ph></div>'+
+    '<button type="button" class="td-photo" data-ph aria-label="'+esc(t("tile.view_photo"))+'"><span class="td-zoom" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg> '+esc(t("tile.view_photo"))+'</span></button>'+
     (l.fact ? '<p class="td-fact">'+esc(l.fact)+'</p>' : '')+
+    '<button type="button" class="btn ghost td-photobtn" data-act="photo"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg><span data-pl>'+esc(t(hasPh ? "sheet.change_photo" : "sheet.add_photo"))+'</span></button>'+
     '<div class="actionrow td-actions">'+
       '<a class="btn ghost" style="flex:1;text-decoration:none;text-align:center" target="_blank" rel="noopener" href="'+gmapsSearch(l)+'">'+t("sheet.directions")+'</a>'+
       '<button class="btn primary" style="flex:1" data-act="open">'+t("tile.view_map")+'</button>'+
@@ -541,15 +547,18 @@ function tileDetailHTML(l){
 function fillDetailPhoto(tile, n){
   const box = tile.querySelector("[data-ph]"); if (!box) return;
   const show = url => { box.style.backgroundImage = 'url("'+url+'")'; box.classList.add("has"); };
-  if (tilePhotoURLs[n]){ show(tilePhotoURLs[n]); return; }
+  /* full-size image for the detail card (the 3:4 grid thumbnail looked blurry stretched wide) */
   photoGet(n).then(rec => {
-    if (!rec || !rec.thumb) return;
-    if (!document.body.contains(tile) || !tile.classList.contains("expanded")) return;
-    const url = URL.createObjectURL(rec.thumb);
-    tilePhotoURLs[n] = url; tile.classList.add("hasphoto");
-    show(url);
+    if (!rec || !document.body.contains(tile) || !tile.classList.contains("expanded")) return;
+    const blob = rec.full || rec.thumb; if (!blob) return;
+    if (tileDetailURL) URL.revokeObjectURL(tileDetailURL);
+    tileDetailURL = URL.createObjectURL(blob);
+    tile.classList.add("hasphoto");
+    show(tileDetailURL);
+    const pl = tile.querySelector("[data-pl]"); if (pl) pl.textContent = t("sheet.change_photo");
   }).catch(()=>{});
 }
+let tileDetailURL = null;
 function expandTile(tile){
   const n = +tile.dataset.n, l = byN[n];
   if (!l) return;
@@ -561,6 +570,10 @@ function expandTile(tile){
   det.innerHTML = tileDetailHTML(l);
   const openBtn = det.querySelector('[data-act="open"]');
   if (openBtn) openBtn.onclick = e => { e.stopPropagation(); collapseTile(true); switchTab("explore"); openLocation(n); };
+  const phBtn = det.querySelector('[data-act="photo"]');
+  if (phBtn) phBtn.onclick = e => { e.stopPropagation(); openPhotoPicker(n); };
+  const phBox = det.querySelector("[data-ph]");
+  if (phBox) phBox.onclick = e => { e.stopPropagation(); if (phBox.classList.contains("has")) openPhotoViewer(n); };
   fillDetailPhoto(tile, n);
   const doExpand = () => {
     tile.classList.add("expanded");
@@ -581,6 +594,7 @@ function collapseTile(instant){
   const shrink = () => {
     tile.classList.remove("expanded");
     const d = tile.querySelector(".tdetail"); if (d) d.innerHTML = "";
+    if (tileDetailURL){ URL.revokeObjectURL(tileDetailURL); tileDetailURL = null; }
   };
   if (instant || !flipOK()){ shrink(); return; }
   const st = Flip.getState(".tile");
@@ -1060,7 +1074,9 @@ async function pvShow(i){
   if (pvUrl) URL.revokeObjectURL(pvUrl);
   pvUrl = URL.createObjectURL(rec.full);
   $("pvImg").src = pvUrl;
-  $("pvCap").textContent = n + ". " + (l ? l.name : "") + "  (" + (pvIdx+1) + "/" + pvList.length + ")";
+  $("pvCap").innerHTML = '<b></b><small></small>';
+  $("pvCap").firstChild.textContent = n + ". " + (l ? dispName(l) : "");
+  $("pvCap").lastChild.textContent = (l ? tDistrict(l.district) + " · " : "") + (pvIdx+1) + " / " + pvList.length;
   $("pvPrev").style.visibility = pvList.length > 1 ? "visible" : "hidden";
   $("pvNext").style.visibility = pvList.length > 1 ? "visible" : "hidden";
 }
@@ -1488,6 +1504,16 @@ const REGION_ORDER = ["Coastal","Malnad","Mysuru region","Bengaluru region","Nor
 let circuitOpen = {};
 try { circuitOpen = JSON.parse(localStorage.getItem("sq_circuits") || "{}"); } catch(e){}
 function saveCircuitOpen(){ try { localStorage.setItem("sq_circuits", JSON.stringify(circuitOpen)); } catch(e){} }
+const CIRCUIT_ICONS = {
+  "Coastal":'<path d="M12 20V9"/><path d="M12 9c-1-3-4-4-7-3 2 0 4 1 5.5 3M12 9c1-3 4-4 7-3-2 0-4 1-5.5 3M12 9c-3-.5-5 1-6 3 2-1.5 4-1.8 6-1M12 9c3-.5 5 1 6 3-2-1.5-4-1.8-6-1"/><path d="M2 21c1.7-1 3.3-1 5 0s3.3 1 5 0 3.3-1 5 0 3.3 1 5 0"/>',
+  "Malnad":'<path d="M2 20 8 9l4 7 3-4 7 8z"/><circle cx="18" cy="6" r="2"/>',
+  "Mysuru region":'<path d="M3 21h18M5 21v-9h14v9"/><path d="M8 12a4 4 0 0 1 8 0M12 5V3"/><path d="M8.5 21v-3a1.5 1.5 0 0 1 3 0v3M12.5 21v-3a1.5 1.5 0 0 1 3 0v3"/>',
+  "Bengaluru region":'<rect x="3" y="11" width="6" height="10"/><rect x="9" y="4" width="7" height="17"/><rect x="16" y="9" width="5" height="12"/><path d="M11.5 8h2M11.5 12h2M11.5 16h2"/>',
+  "North Karnataka":'<path d="M12 3v2"/><path d="M9.5 8 12 5l2.5 3z"/><path d="M8 12l1.5-4h5L16 12z"/><path d="M6 16l2-4h8l2 4z"/><path d="M4 20l2-4h12l2 4z"/>'
+};
+function circuitIcon(rg){
+  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(CIRCUIT_ICONS[rg] || '<circle cx="12" cy="12" r="3"/>')+'</svg>';
+}
 function renderCircuits(){
   const order = REGION_ORDER;
   if (order.length && !(order[0] in circuitOpen)) circuitOpen[order[0]] = true;
@@ -1497,7 +1523,7 @@ function renderCircuits(){
     const open = !!circuitOpen[rg];
     const cid = "cr-" + ri;
     return '<div class="card rise" data-region="'+esc(rg)+'" style="animation-delay:'+(ri*70)+'ms"><button class="chead" aria-expanded="'+open+'" aria-controls="'+cid+'" id="ch-'+ri+'">'+
-      '<span class="serif" style="font-size:17px">'+esc(t('region.'+rg) !== 'region.'+rg ? t('region.'+rg) : rg)+'</span>'+
+      '<span class="ctitle"><span class="cicon" aria-hidden="true">'+circuitIcon(rg)+'</span><span class="serif" style="font-size:17px">'+esc(t('region.'+rg) !== 'region.'+rg ? t('region.'+rg) : rg)+'</span></span>'+
       '<span class="cmeta"><span class="note">'+t("circuits.collected", { done: done, total: stops.length })+'</span><span class="chev'+(open?" open":"")+'">›</span></span></button>'+
       '<div class="cbody'+(open?" open":"")+'" id="'+cid+'" role="region" aria-labelledby="ch-'+ri+'">'+
       '<div class="dbar"><i style="width:'+(stops.length?done/stops.length*100:0)+'%"></i></div>'+
@@ -1628,16 +1654,7 @@ function renderGrid(){
     t.addEventListener("touchend", cancel, { passive:true });
     t.addEventListener("touchmove", cancel, { passive:true });
     t.addEventListener("contextmenu", e => { e.preventDefault(); cancel(); openTilePhotoActions(+t.dataset.n); });
-    // tap photo directly: fullscreen viewer (not if long-press fired)
-    const ph = t.querySelector(".tphoto");
-    if (ph){
-      ph.style.cursor = "zoom-in";
-      ph.addEventListener("click", e => {
-        if (lpFired) return;
-        e.stopPropagation();
-        openPhotoViewer(+t.dataset.n);
-      });
-    }
+    /* a tap on a photo tile expands it like every other tile; the full-screen viewer opens from the expanded photo */
   }
   // lazy-load photo thumbnails
   const io = new IntersectionObserver(entries => {
