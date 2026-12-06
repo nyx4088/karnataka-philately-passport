@@ -1,4 +1,4 @@
-const CACHE = "stampquest-v72";
+const CACHE = "stampquest-v73";
 const SHELL = [
   "./",
   "index.html",
@@ -11,7 +11,6 @@ const SHELL = [
   "vendor/confetti.min.js",
   "vendor/gsap.min.js",
   "vendor/Flip.min.js",
-  "vendor/typed.min.js",
   "vendor/lenis.min.js",
   "i18n-strings.js",
   "app.js",
