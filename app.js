@@ -8,7 +8,29 @@ const LOCATIONS = [{"n": 1, "bestStamp": "Heritage monument stamp (temple / fort
 const LS_KEY = "stampquest_v1";
 let state = { visited:{}, planned:{}, theme:"light", lang:"en", firstRun:false, milestones:[], sharePhotos:false };
 try { const s = JSON.parse(localStorage.getItem(LS_KEY)); if (s && typeof s === "object") state = Object.assign(state, s); } catch(e){}
-function save(){ try{ localStorage.setItem(LS_KEY, JSON.stringify(state)); }catch(e){} }
+/* a damaged save must never crash the app: coerce wrong-typed fields, keeping a raw copy of the original first */
+(function sanitizeState(){
+  const isObj = o => o && typeof o === "object" && !Array.isArray(o);
+  if (isObj(state.visited) && isObj(state.planned) && Array.isArray(state.milestones)) return;
+  try { const raw = localStorage.getItem(LS_KEY); if (raw && !localStorage.getItem(LS_KEY + "_damaged_copy")) localStorage.setItem(LS_KEY + "_damaged_copy", raw); } catch(e){}
+  if (!isObj(state.visited)) state.visited = {};
+  if (!isObj(state.planned)) state.planned = {};
+  if (!Array.isArray(state.milestones)) state.milestones = [];
+})();
+let saveFailedShown = false;
+function save(){
+  try{ localStorage.setItem(LS_KEY, JSON.stringify(state)); }
+  catch(e){
+    /* storage full or blocked (private mode): tell the person once, otherwise stamps vanish on reload without warning */
+    if (!saveFailedShown){ saveFailedShown = true; try { toast(t("toast.save_failed")); } catch(_){} }
+  }
+}
+/* Local calendar dates. Never use toISOString().slice(0,10) for a stamp date: it is the UTC date,
+   so for India (UTC+5:30) anything stamped between 00:00 and 05:30 got yesterday's date, and the
+   Monday-start week boundary came out as the Sunday before. */
+function localYMD(d){ d = d || new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+function parseYMD(s){ const p = String(s || "").slice(0, 10).split("-"); return new Date(+p[0], +p[1] - 1, +p[2]); }
+const todayYMD = () => localYMD(new Date());
 const byN = {}; LOCATIONS.forEach(l => byN[l.n] = l);
 const statusOf = n => state.visited[n] ? "visited" : (state.planned[n] ? "planned" : "unvisited");
 const visitedCount = () => LOCATIONS.filter(l => state.visited[l.n]).length;
@@ -39,16 +61,17 @@ function trapFocus(container, onClose){
   };
 }
 
-function toast(msg, undoFn){ const t = $("toast"); t.innerHTML = "";
-  const s = document.createElement("span"); s.textContent = msg; t.appendChild(s);
+function toast(msg, undoFn){ const el = $("toast"); el.innerHTML = "";
+  const s = document.createElement("span"); s.textContent = msg; el.appendChild(s);
   if (undoFn){
     const b = document.createElement("button");
-    b.textContent = "Undo"; b.className = "toast-undo";
-    b.onclick = (e) => { e.stopPropagation(); t.classList.remove("show"); undoFn(); };
-    t.appendChild(b);
-  }
-  t.classList.add("show");
-  clearTimeout(t._h); t._h = setTimeout(()=>t.classList.remove("show"), 4000); }
+    b.textContent = t("action.undo"); b.className = "toast-undo";
+    b.onclick = (e) => { e.stopPropagation(); el.classList.remove("show"); undoFn(); };
+    el.appendChild(b);
+    el.style.pointerEvents = "auto";
+  } else el.style.pointerEvents = "";
+  el.classList.add("show");
+  clearTimeout(el._h); el._h = setTimeout(()=>{ el.classList.remove("show"); el.style.pointerEvents = ""; }, undoFn ? 6000 : 4000); }
 function gmapsDir(lat,lng){ return "https://www.google.com/maps/dir/?api=1&destination="+lat+","+lng; }
 function gmapsSearch(l){ return "https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(l.name+" post office "+l.pin+", Karnataka"); }
 function reportLink(l){
@@ -58,7 +81,8 @@ function reportLink(l){
 }
 function gmapsPhotos(l){ return "https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(l.name+" "+l.office_type_full+" "+l.transit_town+" "+l.pin); }
 function fullName(l){ return l.name + (l.office_type_full ? " " + l.office_type_full : ""); }
-function havKm(a,b,c,d){ const R=6371, r=x=>x*Math.PI/180, dLa=r(c-a), dLo=r(d-b);
+/* (lat1,lng1,lat2,lng2) distance. Was also named havKm, so the later havKm(a,b) below replaced it and "Nearest to me" showed NaN km. */
+function havKmLL(a,b,c,d){ const R=6371, r=x=>x*Math.PI/180, dLa=r(c-a), dLo=r(d-b);
   const h=Math.sin(dLa/2)**2 + Math.cos(r(a))*Math.cos(r(c))*Math.sin(dLo/2)**2; return 2*R*Math.asin(Math.sqrt(h)); }
 
 /* ================= theme ================= */
@@ -167,20 +191,31 @@ Promise.all([
   /* map limits + fit */
   map.options.maxBoundsViscosity = 0.35; // rubber-band: allow overshoot, snap back on release
   map.setMaxBounds(bounds.pad(0.12));
-  window.fitKarnataka = function(){
+  /* fitKarnataka(force): recompute the minimum zoom (the whole-state view) and, only when asked or when the
+     person is already looking at the whole state, move the map there. It used to ALWAYS refit, so closing a
+     location sheet, rotating the phone or opening the keyboard threw away the zoomed-in view. */
+  let fitDone = false;
+  window.fitKarnataka = function(force){
     const headerH = (document.querySelector(".hcard")?.offsetHeight || 112) + 16;
     const navH = (document.getElementById("nav")?.offsetHeight || 64) + 16;
-    const sheetH = document.getElementById("sheet")?.classList.contains("open")
-      ? document.getElementById("sheet").offsetHeight : 0;
-    // rail is 40px wide at right:8px = 48px; use 72px to clear it with margin
-    map.fitBounds(bounds, {
-      paddingTopLeft: L.point(12, headerH),
-      paddingBottomRight: L.point(72, navH + sheetH),
-      animate: false
-    });
-    map.setMinZoom(map.getZoom());
+    const sheetEl = document.getElementById("sheet");
+    const sheetH = sheetEl && sheetEl.classList.contains("open") ? sheetEl.offsetHeight : 0;
+    const atOverview = !fitDone || map.getZoom() <= map.getMinZoom() + 0.05;
+    if (force === true || atOverview){
+      // rail is 40px wide at right:8px = 48px; use 72px to clear it with margin
+      map.fitBounds(bounds, {
+        paddingTopLeft: L.point(12, headerH),
+        paddingBottomRight: L.point(72, navH + sheetH),
+        animate: false
+      });
+      fitDone = true;
+      map.setMinZoom(map.getZoom());
+    } else {
+      /* keep the current view; only refresh how far out the person may zoom */
+      try { map.setMinZoom(map.getBoundsZoom(bounds, false, L.point(84, headerH + navH))); } catch(e){}
+    }
   };
-  fitKarnataka();
+  fitKarnataka(true);
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let rsT;
   window.addEventListener("resize", () => { clearTimeout(rsT); rsT = setTimeout(()=>window.fitKarnataka(), 150); });
@@ -211,7 +246,7 @@ Promise.all([
   /* drifting cloud texture above fog, below markers */
   L.DomUtil.create("div", "fog-texture", map.getContainer());
 }).catch(() => {});
-$("btnMapReset").onclick = () => { if (window.fitKarnataka) window.fitKarnataka(); else map.setView([15.0, 76.6], 7); };
+$("btnMapReset").onclick = () => { if (window.fitKarnataka) window.fitKarnataka(true); else map.setView([15.0, 76.6], 7); };
 $("btnZoomIn").onclick = () => map.zoomIn();
 $("btnZoomOut").onclick = () => map.zoomOut();
 function refreshMarker(n){ const l = byN[n]; if (l && markers[n]) markers[n].setIcon(pinIcon(l, n === selectedN)); }
@@ -234,7 +269,8 @@ let releaseSheetTrap = null;
 function openSheet(){ sheet.classList.add("open"); sheet.removeAttribute("aria-hidden"); setSnap("half"); document.body.classList.add("sheet-open"); releaseSheetTrap = trapFocus(sheet, closeSheet); }
 function closeSheet(){ if (releaseSheetTrap){ releaseSheetTrap(); releaseSheetTrap = null; } sheet.classList.remove("open"); sheet.setAttribute("aria-hidden", "true"); selectedN = null; document.body.classList.remove("sheet-open");
   if (location.hash.startsWith("#loc=")) history.replaceState(null,"",location.pathname+location.search);
-  if (window.fitKarnataka) setTimeout(()=>window.fitKarnataka(), 350); }
+  /* stay where you were zoomed: closing a location must not reset the map */
+}
 $("sheetClose").onclick = closeSheet;
 
 /* drag handle: the sheet follows the finger 1:1 while dragging, then glides
@@ -324,7 +360,21 @@ function openLocation(n, opts){
   $("shMeta").textContent = (l.pin + " · " + l.district).toUpperCase() + (l.kn_name ? " · " + l.kn_name : "");
   renderSheetBody(l);
   openSheet();
-  if (opts.pan !== false) map.flyTo([l.lat, l.lng], Math.max(map.getZoom(), 12), { duration:.6 });
+  if (opts.pan !== false){
+    /* on phones the half-open sheet covers the lower half of the map: aim the pin at the visible part above it */
+    const z = Math.max(map.getZoom(), 12);
+    let target = L.latLng(l.lat, l.lng);
+    if (window.innerWidth < 900){
+      /* centre the pin in the strip between the header card and the top of the sheet */
+      const H = window.innerHeight;
+      const hc = document.querySelector(".hcard");
+      const topEdge = (exploreViewEl && !exploreViewEl.classList.contains("chrome-hidden") && hc) ? hc.getBoundingClientRect().bottom : 0;
+      const sheetTop = sheet.offsetTop || H * 0.5;
+      const visibleCentre = (topEdge + sheetTop) / 2;
+      target = map.unproject(map.project(target, z).add([0, H / 2 - visibleCentre]), z);
+    }
+    map.flyTo(target, z, { duration:.6 });
+  }
   if (location.hash !== "#loc="+n) history.replaceState(null,"","#loc="+n);
 }
 function renderSheetBody(l){
@@ -549,8 +599,9 @@ document.addEventListener("keydown", e => {
 });
 function toggleVisited(n){
   const was = !!state.visited[n];
+  const prevDate = state.visited[n];
   if (was) delete state.visited[n];
-  else { state.visited[n] = new Date().toISOString().slice(0, 10); delete state.planned[n]; }
+  else { state.visited[n] = todayYMD(); delete state.planned[n]; }
   save(); refreshMarker(n); renderSheetBody(byN[n]); renderProgress(); renderGrid();
   if (typeof rivalSync === "function") rivalSync();
   if (!was){
@@ -561,7 +612,12 @@ function toggleVisited(n){
     } catch(e){}
     buzz(25);
   }
-  else toast(t("toast.removed"));
+  else toast(t("toast.removed"), () => {
+    /* one tap on "Mark unvisited" used to delete the stamp AND its date with no way back */
+    state.visited[n] = prevDate;
+    save(); refreshMarker(n); if (selectedN === n) renderSheetBody(byN[n]); renderProgress(); renderGrid();
+    rivalSync();
+  });
 }
 function togglePlanned(n){
   if (state.visited[n]){ toast(t("toast.already")); return; }
@@ -614,17 +670,38 @@ function toastAction(msg, label, fn){
   b.textContent = label;
   b.onclick = () => { t.classList.remove("show"); fn(); };
   t.appendChild(b);
+  t.style.pointerEvents = "auto"; /* #toast is pointer-events:none in CSS, so its Undo button could not be tapped */
   t.classList.add("show");
-  clearTimeout(t._h); t._h = setTimeout(()=>t.classList.remove("show"), 5000);
+  clearTimeout(t._h); t._h = setTimeout(()=>{ t.classList.remove("show"); t.style.pointerEvents = ""; }, 6000);
 }
 
 /* IndexedDB: photos live on-device only, never in JSON backup */
+let photoDBp = null;
 function photoDB(){
+  /* one shared connection: the Passport grid fires a photo read per visible tile and the old code
+     opened (and never closed) a fresh connection for every one of them */
+  if (photoDBp) return photoDBp;
+  photoDBp = new Promise((res, rej) => {
+    let r;
+    try { r = indexedDB.open("stampquest_photos", 1); } catch(e){ photoDBp = null; rej(e); return; }
+    r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains("photos")) r.result.createObjectStore("photos", { keyPath:"n" }); };
+    r.onsuccess = () => {
+      const db = r.result;
+      db.onversionchange = () => { try { db.close(); } catch(e){} photoDBp = null; };
+      db.onclose = () => { photoDBp = null; };
+      res(db);
+    };
+    r.onerror = () => { photoDBp = null; rej(r.error); };
+    r.onblocked = () => { photoDBp = null; rej(new Error("blocked")); };
+  });
+  return photoDBp;
+}
+async function photoKeys(){
+  const db = await photoDB();
   return new Promise((res, rej) => {
-    const r = indexedDB.open("stampquest_photos", 1);
-    r.onupgradeneeded = () => r.result.createObjectStore("photos", { keyPath:"n" });
-    r.onsuccess = () => res(r.result);
-    r.onerror = () => rej(r.error);
+    const rq = db.transaction("photos", "readonly").objectStore("photos").getAllKeys();
+    rq.onsuccess = () => res(rq.result || []);
+    rq.onerror = () => rej(rq.error);
   });
 }
 async function photoGet(n){
@@ -715,12 +792,18 @@ function resizeBlob(file, maxPx, quality){
 
 let photoSheetPushed = false;
 let photoPopHandled = false; /* the next popstate belongs to the photo sheet alone */
-function closePhotoPicker(){
+/* removes the sheet DOM only; keeps the history entry so one sheet can replace another.
+   (Closing then re-opening used to queue history.back() and then pushState(), and the late back()
+   popped the NEW sheet, so "Change photo" opened and vanished at once.) */
+function removePhotoSheetDom(){
   const d = document.getElementById("photoChoice");
   if (d) d.remove();
   const b = document.getElementById("photoBackdrop");
   if (b) b.remove();
   document.removeEventListener("keydown", photoEscHandler);
+}
+function closePhotoPicker(){
+  removePhotoSheetDom();
   if (photoSheetPushed){
     photoSheetPushed = false;
     photoPopHandled = true; /* this pop is ours: the main handler must stand down */
@@ -734,7 +817,7 @@ function pushPhotoSheet(){
 }
 /* tile photo long-press actions */
 function openTilePhotoActions(n){
-  closePhotoPicker();
+  removePhotoSheetDom();
   const b = document.createElement("div");
   b.id = "photoBackdrop";
   b.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:955";
@@ -747,7 +830,7 @@ function openTilePhotoActions(n){
     '<button id="tpChange">'+t("sheet.change_photo")+'</button><button id="tpRemove" style="color:var(--error)">'+t("sheet.remove_photo")+'</button><button id="tpPin">'+((state.pinned||[]).indexOf(n) >= 0 ? t("pin.unpin") : t("pin.pin"))+'</button><button id="tpCancel" class="cancel">'+t("sheet.cancel")+'</button>';
   document.body.appendChild(d);
   requestAnimationFrame(() => d.classList.add("open"));
-  $("tpChange").onclick = () => { closePhotoPicker(); openPhotoPicker(n); };
+  $("tpChange").onclick = () => { openPhotoPicker(n); };
   $("tpRemove").onclick = () => { closePhotoPicker(); removePhoto(n); };
   $("tpPin").onclick = () => { closePhotoPicker(); togglePin(n); };
   $("tpCancel").onclick = closePhotoPicker;
@@ -757,7 +840,7 @@ function openTilePhotoActions(n){
 function photoEscHandler(e){ if (e.key === "Escape") closePhotoPicker(); }
 function openPhotoPicker(n){
   photoTargetN = n;
-  closePhotoPicker();
+  removePhotoSheetDom();
   const b = document.createElement("div");
   b.id = "photoBackdrop";
   b.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:955";
@@ -786,36 +869,43 @@ $("photoCam").addEventListener("change", e => { if (e.target.files[0]) handlePho
 $("photoGal").addEventListener("change", e => { if (e.target.files[0]) handlePhotoFile(photoTargetN, e.target.files[0]); e.target.value = ""; });
 
 async function handlePhotoFile(n, file){
-  if (!n || !file || !file.type.startsWith("image/")) return;
+  if (!n || !file) return;
+  /* some Android camera apps hand over a file with an empty type: trust the extension/decoder, not the type alone */
+  if (file.type && !file.type.startsWith("image/")){ toast(t("toast.unreadable")); return; }
   toast(t("toast.processing"));
   try {
     const full = await resizeBlob(file, 1000, 0.8);
     const thumb = await resizeBlob(file, 300, 0.75);
     const used = await photoTotalBytes();
     const old = await photoGet(n);
-    const oldSize = old ? (old.full.size + old.thumb.size) : 0;
+    const oldSize = old ? ((old.full ? old.full.size : 0) + (old.thumb ? old.thumb.size : 0)) : 0;
     if (used - oldSize + full.size + thumb.size > PHOTO_CAP){
       toast(t("toast.full"));
       return;
     }
     const wasVisited = !!state.visited[n];
     const wasPlanned = !!state.planned[n];
+    const prevDate = state.visited[n];
     await photoPut({ n, full, thumb, addedAt: Date.now() });
     // clear shared flag so a replaced photo re-uploads on next sync
     try { const sh = JSON.parse(localStorage.getItem("sq_shared_photos") || "{}"); delete sh[n]; localStorage.setItem("sq_shared_photos", JSON.stringify(sh)); } catch(e){}
-    // auto-mark visited with date; planned -> visited
-    const today = new Date().toISOString().slice(0, 10);
-    state.visited[n] = today;
+    // auto-mark visited; planned -> visited. An already-visited office KEEPS its original visit date:
+    // overwriting it with today moved old stamps into "This week", reset streaks and restarted the
+    // 5-day clock after 100/100.
+    if (!wasVisited) state.visited[n] = todayYMD();
     delete state.planned[n];
     save();
     refreshMarker(n); renderSheetBody(byN[n]); renderProgress(); renderGrid(); renderDistricts();
     if (!wasVisited){ stampPop(); checkMilestones(); }
+    rivalSync(); /* progress (and the photo, only if Share is on) goes up for joined + uploaded users */
     toastAction(t("toast.marked"), t("action.undo"), async () => {
       if (old) await photoPut(old); else { await photoDel(n); if (typeof rivalRemovePhotos === "function") rivalRemovePhotos([n]); }
       if (!wasVisited) delete state.visited[n];
+      else state.visited[n] = prevDate;
       if (wasPlanned) state.planned[n] = true;
       save();
       refreshMarker(n); renderSheetBody(byN[n]); renderProgress(); renderGrid(); renderDistricts();
+      rivalSync();
       toast(old ? t("toast.restored") : t("toast.removed_undone"));
     });
   } catch(err){
@@ -853,11 +943,10 @@ async function renderPhotoSection(l){
 let pvList = [], pvIdx = 0, pvUrl = null;
 async function openPhotoViewer(n){
   pvList = [];
-  for (const l of LOCATIONS){
-    if (await photoHas(l.n)) pvList.push(l.n);
-  }
+  try { const have = new Set(await photoKeys()); LOCATIONS.forEach(l => { if (have.has(l.n)) pvList.push(l.n); }); }
+  catch(e){ if (await photoHas(n)) pvList.push(n); }
+  if (!pvList.length) return;
   pvIdx = Math.max(0, pvList.indexOf(n));
-  if (pvIdx < 0) return;
   const v = document.createElement("div");
   v.id = "photoViewer";
   v.innerHTML = '<div class="pv-top"><span id="pvCap"></span><button id="pvClose" aria-label="Close">✕</button></div>'+
@@ -1086,7 +1175,7 @@ function nearbyManual(msg){
 }
 function showNearby(){
   if (!myPos) return;
-  const sorted = LOCATIONS.map(l => ({ l, d: havKm(myPos.lat, myPos.lng, l.lat, l.lng) }))
+  const sorted = LOCATIONS.map(l => ({ l, d: havKmLL(myPos.lat, myPos.lng, l.lat, l.lng) }))
     .sort((a,b) => a.d - b.d).slice(0, 12);
   selectedN = null;
   $("shNo").textContent = t("sheet.nearby_no"); $("shName").textContent = t("sheet.nearby_title");
@@ -1138,14 +1227,14 @@ function weekKey(d){
   const x = new Date(d); x.setHours(0,0,0,0);
   const day = (x.getDay() + 6) % 7;
   x.setDate(x.getDate() - day);
-  return x.toISOString().slice(0, 10);
+  return localYMD(x);
 }
 function computeStreak(){
   const now = new Date();
   const weeksWithStamps = new Set();
   LOCATIONS.forEach(l => {
     const d = state.visited[l.n];
-    if (d && typeof d === "string" && d.length >= 10) weeksWithStamps.add(weekKey(new Date(d)));
+    if (d && typeof d === "string" && d.length >= 10) weeksWithStamps.add(weekKey(parseYMD(d)));
   });
   let streak = 0;
   let cursor = new Date(now);
@@ -1212,7 +1301,7 @@ function weekStart(){
   const d = new Date(); d.setHours(0,0,0,0);
   const day = (d.getDay() + 6) % 7; // Monday = 0
   d.setDate(d.getDate() - day);
-  return d.toISOString().slice(0, 10);
+  return localYMD(d);
 }
 function weeklyCount(visitedDates){
   if (!visitedDates) return 0;
@@ -1238,7 +1327,7 @@ function sotdPick(){
 }
 function renderSOTD(){
   const card = $("sotdCard"); if (!card) return;
-  try { if (localStorage.getItem("sotd_dismissed") === new Date().toISOString().slice(0,10)) return; } catch(e){}
+  try { if (localStorage.getItem("sotd_dismissed") === todayYMD()) return; } catch(e){}
   const l = sotdPick(); if (!l) return;
   $("sotdName").textContent = dispName(l);
   $("sotdFact").textContent = l.fact || (l.district + " • " + l.pin);
@@ -1246,7 +1335,7 @@ function renderSOTD(){
   $("sotdView").onclick = () => { openLocation(l.n); buzz(8); };
   $("sotdClose").onclick = () => {
     card.style.display = "none";
-    try { localStorage.setItem("sotd_dismissed", new Date().toISOString().slice(0,10)); } catch(e){}
+    try { localStorage.setItem("sotd_dismissed", todayYMD()); } catch(e){}
   };
 }
 function renderRecent(){
@@ -1803,6 +1892,11 @@ document.querySelectorAll("#shareFmt .seg").forEach(b => b.onclick = () => {
   shareFmt = b.dataset.fmt;
   document.querySelectorAll("#shareFmt .seg").forEach(x => x.classList.toggle("on", x === b));
 });
+function openShareCard(){
+  /* the Share buttons on the milestone and recap screens call this: go to Passport and build the card */
+  switchTab("passport");
+  setTimeout(() => { const b = $("btnShare"); if (b){ try { b.scrollIntoView({ block:"center" }); } catch(e){} b.click(); } }, 120);
+}
 $("btnShare").onclick = async () => {
   try { await document.fonts.ready; } catch(e){}
   const withPhotos = $("sharePhotos").checked;
@@ -1845,29 +1939,32 @@ $("fileImport").addEventListener("change", e => {
       // validate: visited/planned must be plain objects with keys 1-100 and date-string values
       const bad = t("toast.invalid");
       if (!s || typeof s !== "object" || Array.isArray(s)){ toast(bad); return; }
-      const checkObj = (o) => {
-        if (!o || typeof o !== "object" || Array.isArray(o)) return false;
-        return Object.entries(o).every(([k,v]) => {
-          const n = +k; return n >= 1 && n <= 100 && typeof v === "string" && !isNaN(Date.parse(v));
-        });
-      };
-      if (!checkObj(s.visited) || !checkObj(s.planned)){ toast(bad); return; }
+      const isObj = (o) => o && typeof o === "object" && !Array.isArray(o);
+      const keyOk = (k) => { const n = +k; return Number.isInteger(n) && n >= 1 && n <= 100; };
+      /* visited maps office number -> "YYYY-MM-DD"; planned maps office number -> true (not a date) */
+      if (!isObj(s.visited) || !Object.entries(s.visited).every(([k,v]) => keyOk(k) && typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) && !isNaN(Date.parse(v)))){ toast(bad); return; }
+      if (s.planned === undefined || s.planned === null) s.planned = {};
+      if (!isObj(s.planned) || !Object.keys(s.planned).every(keyOk)){ toast(bad); return; }
+      if (s.milestones !== undefined && !Array.isArray(s.milestones)) s.milestones = [];
+      Object.keys(s.planned).forEach(k => { s.planned[k] = true; });
       const curV = Object.keys(state.visited).length;
       const newV = Object.keys(s.visited).length;
       if (!confirm(t("confirm.import", {a:curV, b:newV}))) return;
       // keep previous state for Undo
       const prev = JSON.parse(JSON.stringify({ visited:state.visited, planned:state.planned, theme:state.theme, milestones:state.milestones }));
       state.visited = s.visited || {}; state.planned = s.planned || {};
-      if (s.theme) state.theme = s.theme; state.milestones = s.milestones || [];
+      Object.keys(state.visited).forEach(k => delete state.planned[k]);
+      if (s.theme === "light" || s.theme === "dark") state.theme = s.theme; state.milestones = s.milestones || [];
       save(); applyTheme(); LOCATIONS.forEach(l => refreshMarker(l.n));
-      renderProgress(); renderGrid(); renderDistricts();
+      renderProgress(); renderGrid(); renderDistricts(); renderPhotoMeter();
+      rivalSync();
       toast(t("toast.imported"), () => {
         state.visited = prev.visited; state.planned = prev.planned;
         state.theme = prev.theme; state.milestones = prev.milestones;
         save(); applyTheme(); LOCATIONS.forEach(l => refreshMarker(l.n));
         renderProgress(); renderGrid(); renderDistricts();
       });
-    }catch(err){ toast(t("toast.unreadable_file")); } e.target.value = ""; };
+    }catch(err){ console.error("import:", err && err.message); toast(t("toast.unreadable_file")); } e.target.value = ""; };
   r.readAsText(f);
 });
 
@@ -1881,7 +1978,7 @@ $("langToggle").addEventListener("change", e => {
 $("sharePhotosToggle").addEventListener("change", e => {
   state.sharePhotos = e.target.checked; save();
   if (state.sharePhotos){ rivalSync(); toast(t("toast.share_on")); }
-  else { rivalRemovePhotos(); toast(t("toast.share_off")); }
+  else { rivalEnsureUser().then(ok => { if (ok) rivalRemovePhotos(); }); toast(t("toast.share_off")); } /* account may not be loaded yet after a reload */
 });
 function applyLang(){
   const kn = state.lang === "kn";
@@ -1988,23 +2085,42 @@ async function rivalEnsureLib(){
 }
 /* silent restore of a previous explicit join: reads session + profile only,
    never creates anything and never syncs */
-async function rivalRestore(){
-  if (!rivalsJoined() || rivalUser) return;
-  try {
-    if (!(await rivalEnsureLib())) return;
-    const { data: { session } } = await sb.auth.getSession();
-    if (!session) throw new Error("no session");
-    const { data: prof } = await sb.from("profiles").select("*").eq("id", session.user.id).maybeSingle();
-    if (!prof) throw new Error("no profile");
-    rivalUser = session.user;
-    rivalProfile = prof;
-    try { localStorage.setItem("sq_rivals_ever_joined", "1"); } catch(e){}
-    renderRivalProfile();
-  } catch(e){
-    console.warn("rivals restore:", e.message);
-    try { localStorage.removeItem("sq_rivals_joined"); localStorage.removeItem("sq_rivals_uploaded"); } catch(_){}
-    rivalUser = null; rivalProfile = null;
-  }
+let rivalRestoring = null;
+function rivalRestore(){
+  if (!rivalsJoined() || rivalUser) return Promise.resolve();
+  if (rivalRestoring) return rivalRestoring;
+  rivalRestoring = (async () => {
+    try {
+      if (!(await rivalEnsureLib())) return; /* library not available right now (offline): keep the join flags */
+      const { data: { session }, error: sErr } = await sb.auth.getSession();
+      if (sErr) { console.warn("rivals restore:", sErr.message); return; } /* transient: keep flags, retry later */
+      if (!session) throw new Error("no session");
+      const { data: prof, error: pErr } = await sb.from("profiles").select("*").eq("id", session.user.id).maybeSingle();
+      /* a network or server error is NOT "no profile". The old code treated every failure as "you never joined"
+         and wiped sq_rivals_joined / sq_rivals_uploaded, so opening the app on a flaky connection silently
+         stopped syncing until the person joined and uploaded all over again. */
+      if (pErr) { console.warn("rivals restore:", pErr.message); return; }
+      if (!prof) throw new Error("no profile");
+      rivalUser = session.user;
+      rivalProfile = prof;
+      try { localStorage.setItem("sq_rivals_ever_joined", "1"); } catch(e){}
+      renderRivalProfile();
+    } catch(e){
+      /* definitive answers only: the server says there is no session / no profile */
+      console.warn("rivals restore:", e.message);
+      try { localStorage.removeItem("sq_rivals_joined"); localStorage.removeItem("sq_rivals_uploaded"); } catch(_){}
+      rivalUser = null; rivalProfile = null;
+    } finally { rivalRestoring = null; }
+  })();
+  return rivalRestoring;
+}
+/* make sure the account is loaded in this session (the Rivals tab used to be the only place that did it,
+   so after a reload nothing synced until the tab was opened) */
+async function rivalEnsureUser(){
+  if (rivalUser && sb) return true;
+  if (!rivalsJoined()) return false;
+  await rivalRestore();
+  return !!(rivalUser && sb);
 }
 /* explicit opt-in: create (or adopt) the anonymous identity + profile.
    No progress sync here: the user is NOT on the leaderboard yet. */
@@ -2023,7 +2139,9 @@ async function rivalJoin(){
     // load or create profile (adopts a pre-existing one from the old auto behavior)
     let { data: prof } = await sb.from("profiles").select("*").eq("id", rivalUser.id).maybeSingle();
     if (!prof){
-      const code = await sb.rpc("gen_friend_code").then(r => r.data).catch(() => Math.random().toString(36).slice(2,8).toUpperCase());
+      let code = null;
+      try { const r = await sb.rpc("gen_friend_code"); code = r && r.data; } catch(e){}
+      if (!code || typeof code !== "string") code = Math.random().toString(36).slice(2,8).toUpperCase(); /* supabase returns {error}, it does not throw */
       const { data: np, error } = await sb.from("profiles").insert({ id: rivalUser.id, friend_code: code }).select().single();
       if (error) throw error;
       prof = np;
@@ -2049,7 +2167,8 @@ async function rivalUpload(){
   const btn = $("rivalUploadBtn");
   if (btn) btn.disabled = true;
   try {
-    if (!rivalUser || !sb){ toast(t("rivals.upload_failed")); return; }
+    if (!navigator.onLine){ toast(t("rivals.upload_failed")); return; }
+    if (!(await rivalEnsureUser())){ toast(t("rivals.upload_failed")); return; }
     /* must-rejoin flip: a dropped account must join again before uploading */
     if (!RIVAL_AUTO_RETURN && rivalDroppedMarker()){ toast(t("rivals.removed_note")); renderRivalJoinState(); return; }
     const ok = await doRivalSync(true);
@@ -2078,7 +2197,8 @@ function renderRivalJoinState(){
   const droppedSelf = !RIVAL_AUTO_RETURN && joined && uploaded && rivalProfile && !rivalIsActive(state.visited, rivalProfile.created_at);
   const effJoined = joined && !termd && !droppedSelf;
   const effUploaded = effJoined && uploaded;
-  $("rivalJoinPanel").style.display = (termd || effJoined) ? "none" : "block";
+  const restoring = rivalsJoined() && !rivalUser && !termd; /* joined earlier, account not loaded yet (slow/offline): do not offer Join again */
+  $("rivalJoinPanel").style.display = (termd || effJoined || restoring) ? "none" : "block";
   $("rivalProfile").style.display = effJoined ? "block" : "none";
   $("rivalAdd").style.display = effJoined ? "block" : "none";
   $("rivalFriendsHead").style.display = effJoined ? "block" : "none";
@@ -2110,7 +2230,15 @@ async function rivalLeave(){
   try {
     if (sb){
       try { await rivalRemovePhotos(); } catch(e){ console.warn("leave: photos", e.message); }
-      try { await sb.from("profiles").delete().eq("id", uid); } catch(e){ console.warn("leave: profile", e.message); }
+      /* supabase-js returns {error} instead of throwing; the old code ignored it and said "You left" while the profile stayed public */
+      let delErr = null;
+      try { const r = await sb.from("profiles").delete().eq("id", uid); delErr = r && r.error; } catch(e){ delErr = e; }
+      if (delErr){
+        console.warn("leave: profile", delErr.message);
+        if (btn) btn.disabled = false;
+        toast(t("toast.del_fail"));
+        return;
+      }
       try { await sb.auth.signOut(); } catch(e){}
     }
   } catch(e){ console.warn("rivals leave:", e.message); }
@@ -2120,6 +2248,7 @@ async function rivalLeave(){
     localStorage.removeItem("sq_photo_cleanup");
     localStorage.removeItem("sq_shared_photos");
     localStorage.removeItem("sq_rivals_ever_joined");
+    localStorage.removeItem("sq_rivals_dropped");
   } catch(_){}
   rivalUser = null; rivalProfile = null;
   renderRivalJoinState();
@@ -2157,40 +2286,70 @@ function renderRivalEmailState(){
   }
 }
 // sync visited array + new photos to Supabase (debounced)
-let syncT = 0;
+let syncT = 0, syncRunning = false, syncAgain = false;
 function rivalSync(){
   /* background count sync runs ONLY for users who joined AND uploaded */
-  if (!sbReady() || !rivalUser || !rivalsJoined() || !rivalsUploaded()) return;
+  if (!rivalsJoined() || !rivalsUploaded()) return;
   clearTimeout(syncT);
-  syncT = setTimeout(doRivalSync, 1500);
+  syncT = setTimeout(() => { doRivalSync(); }, 1500);
 }
+/* progress goes up whenever the person is joined + uploaded; photos go up ONLY while Share stamp photos is on.
+   Every Supabase call returns {error} instead of throwing, so each one is checked: the old code ignored the
+   upsert result, which made "Upload my progress" report success (and flip sq_rivals_uploaded) when nothing saved. */
 async function doRivalSync(force){
+  if (syncRunning){ syncAgain = true; return false; }
+  syncRunning = true;
   try {
     /* must-rejoin flip: background syncs stay blocked while a dropped marker is
        set; only an explicit re-upload (force) after rejoining may sync again */
     if (!force && !RIVAL_AUTO_RETURN && rivalDroppedMarker()) return false;
-    const visited = Object.keys(state.visited).map(Number);
+    if (!navigator.onLine) return false; /* offline-first: stamps are already saved locally; sync retries on the next change or when back online */
+    if (!(await rivalEnsureUser())) return false;
+    const visited = Object.keys(state.visited).map(Number).filter(n => n >= 1 && n <= 100);
+    /* All Time = max collected: never let an un-mark or a smaller imported backup lower the stamps already
+       on the server. The count array is the union with what is stored; the dated record (This Week) is
+       always exactly what is on this device. */
+    try {
+      const { data: cur } = await sb.from("progress").select("visited").eq("user_id", rivalUser.id).maybeSingle();
+      if (cur && Array.isArray(cur.visited)) cur.visited.forEach(n => { if (n >= 1 && n <= 100 && !visited.includes(n)) visited.push(n); });
+    } catch(e){}
+    visited.sort((a,b) => a - b);
     const visited_dates = {};
-    Object.keys(state.visited).forEach(n => { visited_dates[n] = state.visited[n]; });
-    await sb.from("progress").upsert({ user_id: rivalUser.id, visited, visited_dates, updated_at: new Date().toISOString() });
-    if (!state.sharePhotos) return true; // photo sharing is opt-in; count sync still runs above
-    // upload photos not yet shared (tracked in localStorage)
-    let shared = {};
-    try { shared = JSON.parse(localStorage.getItem("sq_shared_photos") || "{}"); } catch(e){}
-    const photos = await photoGetAll().catch(() => []);
-    for (const p of photos){
-      if (shared[p.n] || !p.full) continue;
-      const small = await compressForShare(p.full);
-      if (!small) continue;
-      const path = rivalUser.id + "/" + p.n + ".jpg";
-      const { error } = await sb.storage.from("quest-photos").upload(path, small, { upsert: true, contentType: "image/jpeg" });
-      if (!error) shared[p.n] = 1;
+    visited.forEach(n => { visited_dates[n] = state.visited[n]; });
+    const row = { user_id: rivalUser.id, visited, visited_dates, updated_at: new Date().toISOString() };
+    let { error } = await sb.from("progress").upsert(row);
+    if (error && /visited_dates/i.test(error.message || "")){
+      /* the weekly-leagues migration has not been applied on this project: still sync the stamp count */
+      delete row.visited_dates;
+      ({ error } = await sb.from("progress").upsert(row));
     }
-    localStorage.setItem("sq_shared_photos", JSON.stringify(shared));
+    if (error){ console.warn("rival sync:", error.message); return false; }
+    if (state.sharePhotos) await rivalSharePhotos();
     checkCompletion().catch(()=>{});
     return true;
   } catch(e){ console.warn("rival sync:", e.message); return false; }
+  finally {
+    syncRunning = false;
+    if (syncAgain){ syncAgain = false; rivalSync(); }
+  }
 }
+async function rivalSharePhotos(){
+  /* upload photos not yet shared (tracked in localStorage) */
+  let shared = {};
+  try { shared = JSON.parse(localStorage.getItem("sq_shared_photos") || "{}"); } catch(e){}
+  const photos = await photoGetAll().catch(() => []);
+  for (const p of photos){
+    if (shared[p.n] || !p.full) continue;
+    const small = await compressForShare(p.full);
+    if (!small) continue;
+    const path = rivalUser.id + "/" + p.n + ".jpg";
+    const { error } = await sb.storage.from("quest-photos").upload(path, small, { upsert: true, contentType: "image/jpeg" });
+    if (!error) shared[p.n] = 1;
+    else console.warn("photo share:", error.message);
+  }
+  try { localStorage.setItem("sq_shared_photos", JSON.stringify(shared)); } catch(e){}
+}
+window.addEventListener("online", () => { rivalSync(); });
 // delete shared photo copies from Supabase storage; ns omitted = all
 async function rivalRemovePhotos(ns){
   if (!sbReady() || !rivalUser) return;
@@ -2270,7 +2429,7 @@ function rivalTerminatedDate(){ try { return localStorage.getItem("sq_rivals_ter
 function rivalEverJoined(){ try { return localStorage.getItem("sq_rivals_ever_joined") === "1"; } catch(e){ return false; } }
 function rivalDroppedMarker(){ try { return localStorage.getItem("sq_rivals_dropped"); } catch(e){ return null; } }
 function rivalSetDroppedMarker(){
-  try { localStorage.setItem("sq_rivals_dropped", new Date().toISOString().slice(0, 10)); } catch(e){}
+  try { localStorage.setItem("sq_rivals_dropped", todayYMD()); } catch(e){}
 }
 function rivalClearDroppedMarker(){ try { localStorage.removeItem("sq_rivals_dropped"); } catch(e){} }
 
@@ -2288,7 +2447,7 @@ function rivalTermDeadlineMs(completionDate){
   return d.getTime();
 }
 function rivalTermDeadlineDate(completionDate){
-  return new Date(rivalTermDeadlineMs(completionDate)).toISOString().slice(0, 10);
+  return localYMD(new Date(rivalTermDeadlineMs(completionDate)));
 }
 function rivalTermState(){
   if (visitedCount() < 100) return null;
@@ -2319,6 +2478,7 @@ function renderTermBanner(st){
   const b = $("termBanner"); if (!b) return;
   if (!st){ b.style.display = "none"; stopTermTimer(); document.body.classList.remove("has-term"); document.body.style.removeProperty("--termH"); termSizeFix(); return; }
   b.style.display = "block";
+  if (!st.overdue){ try { localStorage.setItem("sq_term_warned", "1"); } catch(e){} }
   $("termBody").textContent = t("term.body", { date: st.deadlineDate });
   const tick = () => {
     const cd = $("termCountdown"); if (!cd) return;
@@ -2336,7 +2496,16 @@ function refreshTermBanner(){ renderTermBanner(rivalTermState()); }
    5-day grace is running; once it is over, deletes the server account (profile,
    progress + friend links cascade, shared photos) via the same steps as the
    manual opt-out. Local stamps and photos are never touched. */
+let termChecking = false;
 async function checkCompletion(){
+  /* renderTermBanner() ticks once immediately and, when the deadline has passed, the tick calls checkCompletion()
+     again, which renders the banner again... Without this guard an overdue account fanned out into an endless
+     chain of concurrent checks (dozens of storage list calls, repeated prompts). */
+  if (termChecking) return;
+  termChecking = true;
+  try { await checkCompletionOnce(); } finally { termChecking = false; }
+}
+async function checkCompletionOnce(){
   const st = rivalTermState();
   /* The warning shows whenever the user completed 100/100 and ever had a Rivals
      account. The ever-joined marker survives an expired session (a failed
@@ -2348,6 +2517,13 @@ async function checkCompletion(){
   if (!(await rivalEnsureLib())) return;
   if (!rivalUser){ await rivalRestore().catch(()=>{}); }
   if (!rivalUser || !rivalProfile) return;
+  /* backup-export warning first: if this device never showed the 5-day warning (app not opened during the
+     window), offer the export before the account is deleted */
+  let warned = false; try { warned = localStorage.getItem("sq_term_warned") === "1"; } catch(e){}
+  if (!warned){
+    try { localStorage.setItem("sq_term_warned", "1"); } catch(e){}
+    if (confirm(t("term.export_first"))){ const b = $("btnExport"); if (b) b.click(); }
+  }
   await rivalTerminateAccount();
 }
 async function rivalTerminateAccount(){
@@ -2355,7 +2531,11 @@ async function rivalTerminateAccount(){
   const uid = rivalUser.id;
   try {
     try { await rivalRemovePhotos(); } catch(e){ console.warn("terminate: photos", e.message); }
-    try { await sb.from("profiles").delete().eq("id", uid); } catch(e){ console.warn("terminate: profile", e.message); }
+    /* supabase returns {error}: if the server delete failed, do NOT mark the account terminated locally,
+       or the profile would stay public forever and the app would never retry */
+    let delErr = null;
+    try { const r = await sb.from("profiles").delete().eq("id", uid); delErr = r && r.error; } catch(e){ delErr = e; }
+    if (delErr){ console.warn("terminate: profile", delErr.message); return false; }
     try { await sb.auth.signOut(); } catch(e){}
   } catch(e){ console.warn("terminate:", e.message); return false; }
   try {
@@ -2365,7 +2545,7 @@ async function rivalTerminateAccount(){
     localStorage.removeItem("sq_shared_photos");
     localStorage.removeItem("sq_rivals_dropped");
     localStorage.removeItem("sq_rivals_ever_joined");
-    localStorage.setItem("sq_rivals_terminated", new Date().toISOString().slice(0, 10));
+    localStorage.setItem("sq_rivals_terminated", todayYMD());
   } catch(_){}
   rivalUser = null; rivalProfile = null;
   renderTermBanner(null);
@@ -2421,20 +2601,18 @@ async function renderRivals(){
   await rivalEnsureLib();
   renderRivalJoinState();
   if (rivalsJoined() && !rivalUser){ await rivalRestore(); renderRivalJoinState(); }
-  /* Rule 1, self note: if the viewing user is currently dropped, say so here.
-     Under auto-return the note promises a comeback on the next stamp; under
-     must-rejoin it points at Join again. */
+  /* Rule 1 (7-day drop) applies to This Week ONLY. All Time never drops anyone for inactivity. */
   const _dn = $("rivalDroppedNote");
   if (_dn){
     let showDropped = false;
-    if (rivalsJoined() && rivalsUploaded() && rivalUser && rivalProfile && !rivalTerminatedDate()){
+    if (leagueMode === "weekly" && rivalsJoined() && rivalsUploaded() && rivalUser && rivalProfile && !rivalTerminatedDate()){
       if (!rivalIsActive(state.visited, rivalProfile.created_at)){
         showDropped = true;
         if (RIVAL_AUTO_RETURN) rivalClearDroppedMarker(); else rivalSetDroppedMarker();
       } else rivalClearDroppedMarker();
     }
     _dn.style.display = showDropped ? "block" : "none";
-    if (showDropped) _dn.textContent = t(RIVAL_AUTO_RETURN ? "rivals.dropped_note" : "rivals.removed_note");
+    if (showDropped) _dn.textContent = t("rivals.dropped_week_note");
   }
   if (!sbReady()){
     $("rivalBoard").innerHTML = '<div class="note">'+t("rivals.not_connected")+'</div>';
@@ -2445,53 +2623,65 @@ async function renderRivals(){
     const el = $("rivalBoard");
     el.textContent = "";
     if (leagueMode === "weekly"){
-      const { data: prog } = await sb.from("progress").select("user_id, visited_dates").limit(100);
-      const { data: profs } = await sb.from("profiles").select("id, display_name, friend_code");
+      /* THIS WEEK: stamps collected since Monday; the rolling 7-day drop lives here and only here */
+      const [{ data: prog, error: e1 }, { data: profs, error: e2 }] = await Promise.all([
+        sb.from("progress").select("user_id, visited_dates, updated_at").limit(500),
+        sb.from("profiles").select("id, display_name, friend_code, created_at").limit(500)
+      ]);
+      if (e1 || e2) throw (e1 || e2);
       const pmap = {}; (profs || []).forEach(p => pmap[p.id] = p);
       const weekly = (prog || []).map(p => ({
-        name: (pmap[p.user_id] || {}).display_name || "Collector",
-        code: (pmap[p.user_id] || {}).friend_code || "",
-        count: weeklyCount(p.visited_dates)
-      })).filter(r => r.count > 0).sort((a,b) => b.count - a.count).slice(0, 50);
-      // Include self
+        id: p.user_id,
+        name: (pmap[p.user_id] || {}).display_name || t("rivals.collector"),
+        count: weeklyCount(p.visited_dates),
+        active: rivalIsActive(p.visited_dates, (pmap[p.user_id] || {}).created_at, p.updated_at ? rivalDayNum(String(p.updated_at).slice(0, 10)) : null),
+        self: !!(rivalUser && p.user_id === rivalUser.id)
+      })).filter(r => r.count > 0 && r.active);
+      /* me, from this device, in case my row has not synced yet: matched by account id (it used to be matched by a
+         friend code that rivalUser never had, so I appeared twice) */
       const selfWeekly = weeklyCount(state.visited);
-      if (rivalsJoined() && selfWeekly > 0 && !weekly.some(r => r.code === (rivalUser && rivalUser.code))){
-        weekly.push({ name: t("rivals.you"), code: (rivalUser || {}).code || "", count: selfWeekly, self: true });
-        weekly.sort((a,b) => b.count - a.count);
+      const selfRow = weekly.find(r => r.self);
+      if (rivalsJoined() && rivalsUploaded() && rivalUser && selfWeekly > 0){
+        if (selfRow) selfRow.count = Math.max(selfRow.count, selfWeekly);
+        else weekly.push({ id: rivalUser.id, name: (rivalProfile && rivalProfile.display_name) || t("rivals.you"), count: selfWeekly, self: true });
       }
+      weekly.sort((a,b) => b.count - a.count);
+      weekly.splice(50);
       if (!weekly.length){
-        el.innerHTML = '<div class="note" style="text-align:center;padding:24px">' + t("league.week_empty") + '</div>';
+        const d = document.createElement("div");
+        d.className = "note"; d.style.cssText = "text-align:center;padding:24px";
+        d.textContent = t("league.week_empty");
+        el.appendChild(d);
       } else {
         const medals = ["🥇","🥈","🥉"];
         weekly.forEach((r, i) => {
           const row = document.createElement("div");
           row.className = "rival-row" + (r.self ? " self" : "");
-          row.innerHTML = '<span style="width:28px">' + (medals[i] || (i+1)) + '</span>' +
-            '<span style="flex:1">' + esc(r.name) + '</span>' +
-            '<b>' + r.count + '</b>';
+          const rank = document.createElement("span"); rank.style.width = "28px"; rank.textContent = medals[i] || String(i + 1);
+          const nm = document.createElement("span"); nm.style.flex = "1"; nm.textContent = r.name + (r.self ? " (you)" : "");
+          const ct = document.createElement("b"); ct.textContent = r.count;
+          row.append(rank, nm, ct);
           el.appendChild(row);
         });
       }
       return;
     }
-    const { data: board } = await sb.from("leaderboard").select("*").limit(50);
-    /* Rule 1: drop members with no stamp in the rolling 7 days (grace: 7 days
-       from joining). visited_dates is the activity record; updated_at is the
-       fallback for rows synced before visited_dates existed. If the activity
-       fetch fails, fail open and show the board unfiltered. */
-    let activeBoard = board || [];
+    /* ALL TIME: everyone stays at their max collected, no inactivity filter. A name only leaves 5 days after 100 of 100. */
+    const { data: board, error: bErr } = await sb.from("leaderboard").select("*").order("stamps", { ascending: false }).limit(100);
+    if (bErr) throw bErr;
+    let shown = board || [];
     try {
-      const { data: allProg } = await sb.from("progress").select("user_id, visited_dates, updated_at").limit(100);
-      const { data: allProfs } = await sb.from("profiles").select("id, created_at").limit(100);
-      const actMap = {}; (allProg || []).forEach(p => actMap[p.user_id] = p);
-      const joinMap = {}; (allProfs || []).forEach(p => joinMap[p.id] = p.created_at);
-      activeBoard = (board || []).filter(r => {
-        const pr = actMap[r.id];
-        const fb = pr && pr.updated_at ? rivalDayNum(String(pr.updated_at).slice(0, 10)) : null;
-        return rivalIsActive(pr ? pr.visited_dates : null, joinMap[r.id], fb);
+      const { data: allProg } = await sb.from("progress").select("user_id, visited_dates").limit(500);
+      const done = {}; /* user -> true once their 5 days after 100/100 are over (their own device deletes the account too; this hides them even if it never opens the app) */
+      (allProg || []).forEach(p => {
+        const dates = p.visited_dates && typeof p.visited_dates === "object" ? p.visited_dates : null;
+        if (!dates || Object.keys(dates).length < 100) return;
+        const comp = rivalCompletionDate(dates);
+        if (comp && Date.now() > rivalTermDeadlineMs(comp)) done[p.user_id] = true;
       });
-    } catch(e){ console.warn("rivals activity filter:", e.message); }
-    if (!activeBoard.length){
+      shown = shown.filter(r => !done[r.id]);
+    } catch(e){ console.warn("rivals completion filter:", e.message); }
+    if (!shown.length){
       const empty = document.createElement("div");
       empty.className = "empty-state";
       empty.innerHTML = '<svg width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="var(--brand)" stroke-width="2" opacity="0.5"><circle cx="24" cy="24" r="16"/><circle cx="24" cy="24" r="10" stroke-dasharray="3 3"/><text x="24" y="29" text-anchor="middle" font-size="12" fill="var(--brand)" stroke="none">✉</text></svg>'
@@ -2499,9 +2689,9 @@ async function renderRivals(){
         + '<div class="note">' + t("rivals.empty_hint") + '</div>';
       el.appendChild(empty);
     } else {
-      activeBoard.forEach((r, i) => el.appendChild(buildRivalRow(r, i, "var(--brand)")));
+      shown.forEach((r, i) => el.appendChild(buildRivalRow(r, i, "var(--brand)")));
     }
-    // friends list
+    // friends list: all friends, at their max collected (no 7-day drop on All Time)
     if (rivalUser){
       const { data: links } = await sb.from("friend_links").select("friend_id").eq("user_id", rivalUser.id);
       const fids = (links || []).map(l => l.friend_id);
@@ -2513,28 +2703,12 @@ async function renderRivals(){
         fel.appendChild(empty);
       } else {
         const { data: fps } = await sb.from("profiles").select("id,display_name,friend_code").in("id", fids);
-        const { data: fpr } = await sb.from("progress").select("user_id,visited,visited_dates,updated_at").in("user_id", fids);
-        const { data: fprof } = await sb.from("profiles").select("id,created_at").in("id", fids);
+        const { data: fpr } = await sb.from("progress").select("user_id,visited").in("user_id", fids);
         const pmap = {}; (fpr || []).forEach(p => pmap[p.user_id] = (p.visited || []).length);
-        const fmap = {}; (fpr || []).forEach(p => fmap[p.user_id] = p);
-        const fcmap = {}; (fprof || []).forEach(p => fcmap[p.id] = p.created_at);
-        /* Rule 1 applies to friends too: only friends active in the last 7 days
-           (or inside their 7-day joining grace) stay listed. */
-        const activeFriends = (fps || []).filter(f => {
-          const pr = fmap[f.id];
-          const fb = pr && pr.updated_at ? rivalDayNum(String(pr.updated_at).slice(0, 10)) : null;
-          return rivalIsActive(pr ? pr.visited_dates : null, fcmap[f.id], fb);
+        (fps || []).sort((a,b) => (pmap[b.id] || 0) - (pmap[a.id] || 0)).forEach(f => {
+          f.stamps = pmap[f.id] || 0;
+          fel.appendChild(buildRivalRow(f, -1, "var(--collected)"));
         });
-        if (!activeFriends.length){
-          const empty = document.createElement("div");
-          empty.className = "note"; empty.textContent = t("rivals.friends_inactive");
-          fel.appendChild(empty);
-        } else {
-          activeFriends.forEach(f => {
-            f.stamps = pmap[f.id] || 0;
-            fel.appendChild(buildRivalRow(f, -1, "var(--collected)"));
-          });
-        }
       }
     }
   } catch(e){

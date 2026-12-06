@@ -437,6 +437,15 @@ select option { background: var(--surface); color: var(--ink); }
   font-family:var(--font-mono);font-size:12px;font-weight:500;color:var(--collected);text-transform:uppercase;
   opacity:.4;pointer-events:none;text-align:center;line-height:1.15;padding:6px;overflow:hidden}
 .tile.planned{border:1.5px dashed var(--planned);background:var(--surface)}
+/* phones: the decorative postmark covered the office number and the 5-column tiles split names mid-word */
+@media (max-width:520px){
+  .tile{padding:10px 3px 8px}
+  .tile .nm{font-size:10.5px;margin:auto 1px 4px;overflow-wrap:break-word;word-break:normal;hyphens:auto}
+  .tile .tno{font-size:16px}
+  .tile .check{top:3px;right:3px;width:15px;height:15px;font-size:10px}
+  .tile.visited .tno{transform:translateX(-6px)} /* 3-digit numbers (100) clear the check badge */
+  .tile.visited:not(.hasphoto) .postmark{display:none}
+}
 .tile.planned .tno{color:var(--planned)}
 .drow{display:flex;justify-content:space-between;font-size:12px;padding:7px 2px;border-bottom:1px dashed var(--border-subtle)}
 .drow:last-child{border-bottom:0}
@@ -852,6 +861,7 @@ html[data-theme="dark"] #map .leaflet-control-attribution a{color:#E8DFCF}
         <button class="btn" id="rivalLinkEmail" data-i18n="rivals.link" style="padding:10px 14px">Link</button>
       </div>
       <div class="note" id="rivalEmailNote" style="margin-top:8px;font-size:12px" data-i18n="rivals.email_note">Share your code with friends so they can add you. Link your email to keep your progress if you switch devices.</div>
+      <button class="btn ghost" id="rivalLeaveBtn" data-i18n="rivals.leave_btn" style="margin-top:12px;width:100%">Leave Rivals</button>
     </div>
     <div class="card" id="rivalJoinPanel">
       <div style="font-weight:800;font-size:16px;margin-bottom:8px" data-i18n="rivals.join_title">Join the leaderboard</div>
@@ -976,6 +986,7 @@ html[data-theme="dark"] #map .leaflet-control-attribution a{color:#E8DFCF}
         <span class="switch"><input type="checkbox" id="sharePhotosToggle" aria-label="Share stamp photos publicly on Rivals"><span class="tr"></span><span class="th"></span></span>
       </div>
       <div class="note" data-i18n="settings.share_note">Off by default. When on, a small copy of each stamp photo is shown publicly on Rivals. Turning it off deletes the shared copies.</div>
+      <div id="photoMeter" style="margin-top:10px"></div>
     </div>
     <h3 class="sec" data-i18n="settings.faq">FAQ</h3>
     <div class="card faq">
@@ -1111,7 +1122,6 @@ html[data-theme="dark"] #map .leaflet-control-attribution a{color:#E8DFCF}
 <script src="vendor/confetti.min.js"></script>
 <script src="vendor/gsap.min.js"></script>
 <script src="vendor/Flip.min.js"></script>
-<script src="vendor/typed.min.js"></script>
 <script src="vendor/lenis.min.js"></script>
 <script src="i18n-strings.js"></script>
 <script src="app.js"></script>
