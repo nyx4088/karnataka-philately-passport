@@ -191,20 +191,31 @@ Promise.all([
   /* map limits + fit */
   map.options.maxBoundsViscosity = 0.35; // rubber-band: allow overshoot, snap back on release
   map.setMaxBounds(bounds.pad(0.12));
-  window.fitKarnataka = function(){
+  /* fitKarnataka(force): recompute the minimum zoom (the whole-state view) and, only when asked or when the
+     person is already looking at the whole state, move the map there. It used to ALWAYS refit, so closing a
+     location sheet, rotating the phone or opening the keyboard threw away the zoomed-in view. */
+  let fitDone = false;
+  window.fitKarnataka = function(force){
     const headerH = (document.querySelector(".hcard")?.offsetHeight || 112) + 16;
     const navH = (document.getElementById("nav")?.offsetHeight || 64) + 16;
-    const sheetH = document.getElementById("sheet")?.classList.contains("open")
-      ? document.getElementById("sheet").offsetHeight : 0;
-    // rail is 40px wide at right:8px = 48px; use 72px to clear it with margin
-    map.fitBounds(bounds, {
-      paddingTopLeft: L.point(12, headerH),
-      paddingBottomRight: L.point(72, navH + sheetH),
-      animate: false
-    });
-    map.setMinZoom(map.getZoom());
+    const sheetEl = document.getElementById("sheet");
+    const sheetH = sheetEl && sheetEl.classList.contains("open") ? sheetEl.offsetHeight : 0;
+    const atOverview = !fitDone || map.getZoom() <= map.getMinZoom() + 0.05;
+    if (force === true || atOverview){
+      // rail is 40px wide at right:8px = 48px; use 72px to clear it with margin
+      map.fitBounds(bounds, {
+        paddingTopLeft: L.point(12, headerH),
+        paddingBottomRight: L.point(72, navH + sheetH),
+        animate: false
+      });
+      fitDone = true;
+      map.setMinZoom(map.getZoom());
+    } else {
+      /* keep the current view; only refresh how far out the person may zoom */
+      try { map.setMinZoom(map.getBoundsZoom(bounds, false, L.point(84, headerH + navH))); } catch(e){}
+    }
   };
-  fitKarnataka();
+  fitKarnataka(true);
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let rsT;
   window.addEventListener("resize", () => { clearTimeout(rsT); rsT = setTimeout(()=>window.fitKarnataka(), 150); });
@@ -235,7 +246,7 @@ Promise.all([
   /* drifting cloud texture above fog, below markers */
   L.DomUtil.create("div", "fog-texture", map.getContainer());
 }).catch(() => {});
-$("btnMapReset").onclick = () => { if (window.fitKarnataka) window.fitKarnataka(); else map.setView([15.0, 76.6], 7); };
+$("btnMapReset").onclick = () => { if (window.fitKarnataka) window.fitKarnataka(true); else map.setView([15.0, 76.6], 7); };
 $("btnZoomIn").onclick = () => map.zoomIn();
 $("btnZoomOut").onclick = () => map.zoomOut();
 function refreshMarker(n){ const l = byN[n]; if (l && markers[n]) markers[n].setIcon(pinIcon(l, n === selectedN)); }
@@ -258,7 +269,8 @@ let releaseSheetTrap = null;
 function openSheet(){ sheet.classList.add("open"); sheet.removeAttribute("aria-hidden"); setSnap("half"); document.body.classList.add("sheet-open"); releaseSheetTrap = trapFocus(sheet, closeSheet); }
 function closeSheet(){ if (releaseSheetTrap){ releaseSheetTrap(); releaseSheetTrap = null; } sheet.classList.remove("open"); sheet.setAttribute("aria-hidden", "true"); selectedN = null; document.body.classList.remove("sheet-open");
   if (location.hash.startsWith("#loc=")) history.replaceState(null,"",location.pathname+location.search);
-  if (window.fitKarnataka) setTimeout(()=>window.fitKarnataka(), 350); }
+  /* stay where you were zoomed: closing a location must not reset the map */
+}
 $("sheetClose").onclick = closeSheet;
 
 /* drag handle: the sheet follows the finger 1:1 while dragging, then glides
@@ -348,7 +360,21 @@ function openLocation(n, opts){
   $("shMeta").textContent = (l.pin + " · " + l.district).toUpperCase() + (l.kn_name ? " · " + l.kn_name : "");
   renderSheetBody(l);
   openSheet();
-  if (opts.pan !== false) map.flyTo([l.lat, l.lng], Math.max(map.getZoom(), 12), { duration:.6 });
+  if (opts.pan !== false){
+    /* on phones the half-open sheet covers the lower half of the map: aim the pin at the visible part above it */
+    const z = Math.max(map.getZoom(), 12);
+    let target = L.latLng(l.lat, l.lng);
+    if (window.innerWidth < 900){
+      /* centre the pin in the strip between the header card and the top of the sheet */
+      const H = window.innerHeight;
+      const hc = document.querySelector(".hcard");
+      const topEdge = (exploreViewEl && !exploreViewEl.classList.contains("chrome-hidden") && hc) ? hc.getBoundingClientRect().bottom : 0;
+      const sheetTop = sheet.offsetTop || H * 0.5;
+      const visibleCentre = (topEdge + sheetTop) / 2;
+      target = map.unproject(map.project(target, z).add([0, H / 2 - visibleCentre]), z);
+    }
+    map.flyTo(target, z, { duration:.6 });
+  }
   if (location.hash !== "#loc="+n) history.replaceState(null,"","#loc="+n);
 }
 function renderSheetBody(l){
