@@ -1,4 +1,4 @@
-const CACHE = "stampquest-v75";
+const CACHE = "stampquest-v76";
 const SHELL = [
   "./",
   "index.html",
@@ -45,7 +45,17 @@ const SHELL = [
   "assets/stamps/woodpigeon.jpg",
   "assets/stamps/darjeeling-railway-1982.jpg",
   "assets/stamps/dallake-1967.jpg",
-  "assets/stamps/dandiya-2017.jpg"
+  "assets/stamps/dandiya-2017.jpg",
+  "assets/stamps/abbakka-2023.jpg",
+  "assets/stamps/bidriware-1967.jpg",
+  "assets/stamps/coffee-2017.jpg",
+  "assets/stamps/goa-churches-2020.jpg",
+  "assets/stamps/hanuman-ramayana-2017.jpg",
+  "assets/stamps/jasmine-2019.jpg",
+  "assets/stamps/king-cobra-2003.jpg",
+  "assets/stamps/kuvempu-2017.jpg",
+  "assets/stamps/nature-india-2017.jpg",
+  "assets/stamps/sarus-crane-2000.jpg"
 ];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
