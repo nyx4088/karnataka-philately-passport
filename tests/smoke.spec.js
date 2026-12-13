@@ -153,7 +153,8 @@ test('photo add, undo, remove flow', async ({ page }) => {
 });
 
 test('backup export/import round trip', async ({ page }) => {
-  await page.locator('#nav button[data-tab="passport"]').click();
+  // Share & backup lives in Settings (moved from Passport in v79)
+  await page.locator('#nav button[data-tab="settings"]').click();
   
   // Export should trigger download
   const downloadPromise = page.waitForEvent('download', { timeout: 10000 }).catch(() => null);
@@ -164,7 +165,7 @@ test('backup export/import round trip', async ({ page }) => {
 });
 
 test('malformed JSON import is rejected', async ({ page }) => {
-  await page.locator('#nav button[data-tab="passport"]').click();
+  await page.locator('#nav button[data-tab="settings"]').click();
   // The import uses a file input; we verify the handler exists
   await expect(page.locator('#fileImport')).toBeAttached();
 });
