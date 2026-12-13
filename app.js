@@ -444,7 +444,7 @@ function stampBurst(big, extra){
 }
 let lastRingCount = -1;
 function renderRingCount(c){
-  const set = n => { $("ringNum").textContent = n; $("progChipTxt").textContent = n + "/100"; $("exploredNum").textContent = n; const pc = $("progChip"); if (pc) pc.setAttribute("aria-label", t("passport.progress_aria", { n }));
+  const set = n => { $("ringNum").textContent = n; $("progChipTxt").innerHTML = "<b>" + n + "</b><small>/100</small>"; $("exploredNum").textContent = n; const pc = $("progChip"); if (pc) pc.setAttribute("aria-label", t("passport.progress_aria", { n }));
     const rf = $("progRingFg"); if (rf) rf.style.strokeDashoffset = (113.1 * (1 - n/100)).toFixed(1); };
   if (REDUCED || typeof gsap === "undefined" || lastRingCount < 0){ set(c); }
   else if (lastRingCount !== c){
@@ -1393,11 +1393,15 @@ function buildWrappedCards(){
   for (let i = 1; i < byDate.length; i++) km += havKm(byDate[i-1], byDate[i]);
   const dists = new Set(ms.map(l => l.district)).size;
   const mn = monthName(m);
+  const K = t("wrapped.title", { month: mn });
+  const names = byDate.map(dispName);
+  const distNames = [...new Set(byDate.map(l => tDistrict(l.district)))];
+  const first = byDate[0], last = byDate[byDate.length - 1];
   return [
-    { kicker: t("wrapped.title", { month: mn }), num: ms.length, label: t("wrapped.stamps"), sub: "" },
-    { kicker: t("wrapped.title", { month: mn }), num: Math.round(km), label: t("wrapped.km"), sub: km > 0 ? "" : t("journey.story_start") },
-    { kicker: t("wrapped.title", { month: mn }), num: dists, label: t("wrapped.districts"), sub: "" },
-    { kicker: t("wrapped.title", { month: mn }), num: "✦", label: t("milestone.title_" + (ms.length >= 75 ? "100" : ms.length >= 50 ? "75" : ms.length >= 25 ? "50" : "25")), sub: t("wrapped.share") }
+    { kicker: K, num: ms.length, label: t("wrapped.stamps"), sub: "", list: names.slice(0, 8).concat(names.length > 8 ? ["+" + (names.length - 8)] : []) },
+    { kicker: K, num: Math.round(km), label: t("wrapped.km"), sub: km > 0 ? "" : t("journey.story_start"), list: km > 0 && first !== last ? [dispName(first) + " → " + dispName(last)] : [] },
+    { kicker: K, num: dists, label: t("wrapped.districts"), sub: "", list: distNames.slice(0, 8).concat(distNames.length > 8 ? ["+" + (distNames.length - 8)] : []) },
+    { kicker: K, num: "✦", label: t("milestone.title_" + (ms.length >= 75 ? "100" : ms.length >= 50 ? "75" : ms.length >= 25 ? "50" : "25")), sub: t("wrapped.share"), list: [] }
   ];
 }
 function renderWrappedCard(){
@@ -1406,6 +1410,7 @@ function renderWrappedCard(){
   $("wrappedNum").textContent = c.num;
   $("wrappedLabel").textContent = c.label;
   $("wrappedSub").textContent = c.sub || "";
+  const wl = $("wrappedList"); wl.textContent = ""; (c.list || []).forEach(x => { const sp = document.createElement("span"); sp.textContent = x; wl.appendChild(sp); });
   $("wrappedDots").innerHTML = wrappedCards.map((_, i) =>
     '<span style="width:8px;height:8px;border-radius:50%;background:' + (i === wrappedIdx ? "var(--brand)" : "var(--border)") + '"></span>').join("");
   $("wrappedPrev").style.opacity = wrappedIdx === 0 ? "0.3" : "1";
@@ -1418,9 +1423,10 @@ function showWrapped(){
   wrappedIdx = 0;
   renderWrappedCard();
   $("wrappedModal").style.display = "block";
+  document.body.classList.add("wrapped-open");
   buzz(15);
 }
-function closeWrapped(){ $("wrappedModal").style.display = "none"; }
+function closeWrapped(){ $("wrappedModal").style.display = "none"; document.body.classList.remove("wrapped-open"); }
 $("wrappedPrev") && $("wrappedPrev").addEventListener("click", () => { if (wrappedIdx > 0){ wrappedIdx--; renderWrappedCard(); buzz(8); } });
 $("wrappedNext") && $("wrappedNext").addEventListener("click", () => { if (wrappedIdx < wrappedCards.length - 1){ wrappedIdx++; renderWrappedCard(); buzz(8); } });
 $("wrappedClose") && $("wrappedClose").addEventListener("click", closeWrapped);
