@@ -61,17 +61,47 @@ function trapFocus(container, onClose){
   };
 }
 
-function toast(msg, undoFn){ const el = $("toast"); el.innerHTML = "";
-  const s = document.createElement("span"); s.textContent = msg; el.appendChild(s);
-  if (undoFn){
+/* Toast queue: an action toast (Undo, Back up, Install) must never be clobbered
+   by the next toast. The backup nudge and install nudge both fire after the
+   10th stamp, and the install toast used to replace the backup toast mid-read,
+   losing its Back up action. Rules: plain toasts replace plain toasts (latest
+   wins, so rapid marking builds no backlog); action toasts queue behind
+   whatever is showing and run in order; a plain toast arriving while an
+   action toast is showing or queued is dropped, the action matters more. */
+let toastQueue = [], toastCurrent = null;
+function toastShowNext(){
+  const el = $("toast");
+  const item = toastQueue.shift();
+  toastCurrent = item || null;
+  if (!item){ el.classList.remove("show"); el.style.pointerEvents = ""; return; }
+  el.innerHTML = "";
+  const s = document.createElement("span"); s.textContent = item.msg; el.appendChild(s);
+  if (item.label){
     const b = document.createElement("button");
-    b.textContent = t("action.undo"); b.className = "toast-undo";
-    b.onclick = (e) => { e.stopPropagation(); el.classList.remove("show"); undoFn(); };
+    b.textContent = item.label; if (item.undo) b.className = "toast-undo";
+    b.onclick = (e) => { e.stopPropagation(); clearTimeout(el._h); toastCurrent = null;
+      el.classList.remove("show"); el.style.pointerEvents = "";
+      try { if (item.fn) item.fn(); } finally { toastShowNext(); } };
     el.appendChild(b);
-    el.style.pointerEvents = "auto";
+    el.style.pointerEvents = "auto"; /* #toast is pointer-events:none in CSS, so its buttons could not be tapped */
   } else el.style.pointerEvents = "";
   el.classList.add("show");
-  clearTimeout(el._h); el._h = setTimeout(()=>{ el.classList.remove("show"); el.style.pointerEvents = ""; }, undoFn ? 6000 : 4000); }
+  clearTimeout(el._h);
+  el._h = setTimeout(() => { toastCurrent = null; toastShowNext(); }, item.label ? 6000 : 4000);
+}
+function toastEnqueue(item){
+  const actionPending = (toastCurrent && toastCurrent.label) || toastQueue.some(q => q.label);
+  if (!item.label && actionPending) return;
+  if (!item.label && toastCurrent && !toastCurrent.label){
+    clearTimeout($("toast")._h); toastCurrent = null;
+    toastQueue.unshift(item); toastShowNext(); return;
+  }
+  if (toastQueue.length >= 6) return;
+  toastQueue.push(item);
+  if (!toastCurrent) toastShowNext();
+}
+function toast(msg, undoFn){ toastEnqueue({ msg, label: undoFn ? t("action.undo") : null, fn: undoFn, undo: !!undoFn }); }
+function toastAction(msg, label, fn){ toastEnqueue({ msg, label, fn }); }
 function gmapsDir(lat,lng){ return "https://www.google.com/maps/dir/?api=1&destination="+lat+","+lng; }
 function gmapsSearch(l){ return "https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(l.name+" post office "+l.pin+", Karnataka"); }
 function reportLink(l){
@@ -702,18 +732,7 @@ function checkMilestones(){
 const PHOTO_CAP = 25 * 1024 * 1024; // 25MB
 let photoTargetN = null;
 
-function toastAction(msg, label, fn){
-  const t = $("toast");
-  t.innerHTML = "";
-  t.appendChild(document.createTextNode(msg));
-  const b = document.createElement("button");
-  b.textContent = label;
-  b.onclick = () => { t.classList.remove("show"); fn(); };
-  t.appendChild(b);
-  t.style.pointerEvents = "auto"; /* #toast is pointer-events:none in CSS, so its Undo button could not be tapped */
-  t.classList.add("show");
-  clearTimeout(t._h); t._h = setTimeout(()=>{ t.classList.remove("show"); t.style.pointerEvents = ""; }, 6000);
-}
+/* toast() / toastAction() live with the toast queue near the top of this file */
 
 /* IndexedDB: photos live on-device only, never in JSON backup */
 let photoDBp = null;
@@ -965,18 +984,25 @@ async function renderPhotoSection(l){
   const el = document.getElementById("photoSec");
   if (!el) return;
   const rec = await photoGet(l.n);
+  /* the sheet rebuilds #photoSec on every render, so while the photo was
+     loading this section may have been replaced or removed. Writing into the
+     detached node and wiring buttons by global id threw "Cannot set
+     properties of null (setting 'onclick')" when marking in quick succession.
+     The newer render runs its own renderPhotoSection, so just bail. */
+  if (!el.isConnected || document.getElementById("photoSec") !== el) return;
   if (rec){
     const url = URL.createObjectURL(rec.thumb);
     el.innerHTML = '<img class="thumb" alt="'+esc(t("rivalsheet.photo_alt"))+'" style="cursor:zoom-in">'+
       '<div class="prow"><button class="btn ghost" id="btnPhotoRm">'+t("sheet.remove_photo")+'</button></div>';
     const img = el.querySelector(".thumb");
-    img.src = url;
-    img.onclick = () => openPhotoViewer(l.n);
-    $("btnPhotoRm").onclick = () => removePhoto(l.n);
+    if (img){ img.src = url; img.onclick = () => openPhotoViewer(l.n); }
+    const rm = el.querySelector("#btnPhotoRm");
+    if (rm) rm.onclick = () => removePhoto(l.n);
   } else {
     el.innerHTML = '<button class="btn primary" id="btnPhotoAdd" style="width:100%">'+t("sheet.add_photo")+'</button>'+
       '<div class="note" style="margin-top:6px">'+t("sheet.photo_note")+'</div>';
-    $("btnPhotoAdd").onclick = () => openPhotoPicker(l.n);
+    const add = el.querySelector("#btnPhotoAdd");
+    if (add) add.onclick = () => openPhotoPicker(l.n);
   }
 }
 /* fullscreen photo viewer with swipe */
@@ -1943,8 +1969,8 @@ document.querySelectorAll("#shareFmt .seg").forEach(b => b.onclick = () => {
   document.querySelectorAll("#shareFmt .seg").forEach(x => x.classList.toggle("on", x === b));
 });
 function openShareCard(){
-  /* the Share buttons on the milestone and recap screens call this: go to Passport and build the card */
-  switchTab("passport");
+  /* the Share buttons on the milestone and recap screens call this: go to Settings (Share & backup lives there) and build the card */
+  switchTab("settings");
   setTimeout(() => { const b = $("btnShare"); if (b){ try { b.scrollIntoView({ block:"center" }); } catch(e){} b.click(); } }, 120);
 }
 $("btnShare").onclick = async () => {
@@ -2407,6 +2433,11 @@ async function doRivalSync(force){
   }
 }
 async function rivalSharePhotos(){
+  /* Share OFF is absolute: no photo ever uploads while the toggle is off,
+     whatever triggered the sync. While ON, every sync (mark, open,
+     foreground, reconnect, toggle-on) uploads whatever is still unshared,
+     and a failed upload leaves the flag unset so the next trigger retries. */
+  if (!state.sharePhotos) return;
   /* upload photos not yet shared (tracked in localStorage) */
   let shared = {};
   try { shared = JSON.parse(localStorage.getItem("sq_shared_photos") || "{}"); } catch(e){}
@@ -2665,7 +2696,9 @@ function buildRivalRow(r, i, avatarBg){
   const sub = document.createElement("div");
   sub.style.cssText = "font-size:12px;color:var(--ink-2)";
   const photoTxt = (r.photos > 0) ? " 📷" + t("rivals.row_photos", { p: r.photos }) : "";
-  sub.textContent = t("rivals.stamps", { n: r.stamps }) + " " + t("rivals.self_reported") + photoTxt;
+  /* the big count on the right already shows the number; the subtitle keeps
+     only the honesty note (and photo count) instead of repeating "42 / 100" */
+  sub.textContent = t("rivals.self_reported") + photoTxt;
   mid.appendChild(nm); mid.appendChild(sub);
   const count = document.createElement("div");
   count.style.cssText = "font-weight:800;font-size:18px;color:var(--brand)";
@@ -2676,8 +2709,18 @@ function buildRivalRow(r, i, avatarBg){
 async function renderRivals(){
   /* the leaderboard is public: load the library only (no auth, no user data)
      so anyone can view it without joining */
-  if (!navigator.onLine){ $("rivalOffline").style.display = "block"; return; }
-  $("rivalOffline").style.display = "none";
+  if (!navigator.onLine){
+    /* offline state lives in the board itself, same as the backend-down state:
+       the old separate card left a stale "Loading…" label above it and offered
+       no way to retry */
+    renderRivalJoinState();
+    const el = $("rivalBoard");
+    el.textContent = "";
+    const note = document.createElement("div");
+    note.className = "note"; note.textContent = t("rivals.offline");
+    el.appendChild(note); el.appendChild(retryBtn(() => renderRivals()));
+    return;
+  }
   await rivalEnsureLib();
   renderRivalJoinState();
   if (rivalsJoined() && !rivalUser){ await rivalRestore(); renderRivalJoinState(); }
