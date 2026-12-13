@@ -423,7 +423,16 @@ function renderSheetBody(l){
   $("btnPlanned").onclick = () => togglePlanned(l.n);
   renderPhotoSection(l);
 }
+function retryBtn(fn){
+  const b = document.createElement("button"); b.type = "button"; b.className = "btn ghost"; b.style.marginTop = "10px";
+  b.textContent = t("rivals.retry"); b.onclick = fn; return b;
+}
+function pulseRing(){
+  const pc = $("progChip"); if (!pc || REDUCED) return;
+  pc.classList.remove("pulse"); void pc.offsetWidth; pc.classList.add("pulse");
+}
 function stampPop(){
+  pulseRing(); buzz(14);
   const c = $("stampCard"); if (!c) return;
   const d = document.createElement("div"); d.className = "stamp-pop"; d.textContent = "VISITED";
   c.appendChild(d); setTimeout(()=>d.remove(), 1400);
@@ -444,7 +453,7 @@ function stampBurst(big, extra){
 }
 let lastRingCount = -1;
 function renderRingCount(c){
-  const set = n => { $("ringNum").textContent = n; $("progChipTxt").textContent = n + "/100"; $("exploredNum").textContent = n; const pc = $("progChip"); if (pc) pc.setAttribute("aria-label", t("passport.progress_aria", { n }));
+  const set = n => { $("ringNum").textContent = n; $("progChipTxt").innerHTML = "<b>" + n + "</b><small>/100</small>"; $("exploredNum").textContent = n; const pc = $("progChip"); if (pc) pc.setAttribute("aria-label", t("passport.progress_aria", { n }));
     const rf = $("progRingFg"); if (rf) rf.style.strokeDashoffset = (113.1 * (1 - n/100)).toFixed(1); };
   if (REDUCED || typeof gsap === "undefined" || lastRingCount < 0){ set(c); }
   else if (lastRingCount !== c){
@@ -657,8 +666,25 @@ $("msShare") && $("msShare").addEventListener("click", () => {
   $("msModal").style.display = "none";
   if (typeof openShareCard === "function") openShareCard();
 });
+function backupNudge(c){
+  try {
+    if (c < 5 || c % 10 !== 0 || localStorage.getItem("sq_backup_nudge") === String(c)) return;
+    localStorage.setItem("sq_backup_nudge", String(c));
+    setTimeout(() => toastAction(t("backup.nudge", { n: c }), t("backup.now"), () => { const b = $("btnExport"); if (b) b.click(); }), 3500);
+  } catch(e){}
+}
+let deferredInstall = null;
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); deferredInstall = e; });
+function installNudge(c){
+  try {
+    if (c < 3 || !deferredInstall || localStorage.getItem("sq_install_nudge")) return;
+    localStorage.setItem("sq_install_nudge", "1");
+    setTimeout(() => toastAction(t("install.nudge"), t("install.btn"), () => { const d = deferredInstall; deferredInstall = null; if (d){ d.prompt(); } }), 6000);
+  } catch(e){}
+}
 function checkMilestones(){
   const c = visitedCount();
+  backupNudge(c); installNudge(c);
   [25,50,75,100].forEach(m => {
     if (c >= m && !state.milestones.includes(m)){ state.milestones.push(m); save();
       showMilestoneTakeover(m);
@@ -1155,6 +1181,7 @@ function tryGeolocate(){
     { timeout:12000 });
 }
 $("btnLocate").onclick = tryGeolocate;
+{ const np = $("nearPill"); if (np) np.onclick = tryGeolocate; }
 map.on("click", e => {
   if (typeof tripPicking !== "undefined" && tripPicking){
     tripPicking = false;
@@ -1393,11 +1420,15 @@ function buildWrappedCards(){
   for (let i = 1; i < byDate.length; i++) km += havKm(byDate[i-1], byDate[i]);
   const dists = new Set(ms.map(l => l.district)).size;
   const mn = monthName(m);
+  const K = t("wrapped.title", { month: mn });
+  const names = byDate.map(dispName);
+  const distNames = [...new Set(byDate.map(l => tDistrict(l.district)))];
+  const first = byDate[0], last = byDate[byDate.length - 1];
   return [
-    { kicker: t("wrapped.title", { month: mn }), num: ms.length, label: t("wrapped.stamps"), sub: "" },
-    { kicker: t("wrapped.title", { month: mn }), num: Math.round(km), label: t("wrapped.km"), sub: km > 0 ? "" : t("journey.story_start") },
-    { kicker: t("wrapped.title", { month: mn }), num: dists, label: t("wrapped.districts"), sub: "" },
-    { kicker: t("wrapped.title", { month: mn }), num: "✦", label: t("milestone.title_" + (ms.length >= 75 ? "100" : ms.length >= 50 ? "75" : ms.length >= 25 ? "50" : "25")), sub: t("wrapped.share") }
+    { kicker: K, num: ms.length, label: t("wrapped.stamps"), sub: "", list: names.slice(0, 8).concat(names.length > 8 ? ["+" + (names.length - 8)] : []) },
+    { kicker: K, num: Math.round(km), label: t("wrapped.km"), sub: km > 0 ? "" : t("journey.story_start"), list: km > 0 && first !== last ? [dispName(first) + " → " + dispName(last)] : [] },
+    { kicker: K, num: dists, label: t("wrapped.districts"), sub: "", list: distNames.slice(0, 8).concat(distNames.length > 8 ? ["+" + (distNames.length - 8)] : []) },
+    { kicker: K, num: "✦", label: t("milestone.title_" + (ms.length >= 75 ? "100" : ms.length >= 50 ? "75" : ms.length >= 25 ? "50" : "25")), sub: t("wrapped.share"), list: [] }
   ];
 }
 function renderWrappedCard(){
@@ -1406,6 +1437,7 @@ function renderWrappedCard(){
   $("wrappedNum").textContent = c.num;
   $("wrappedLabel").textContent = c.label;
   $("wrappedSub").textContent = c.sub || "";
+  const wl = $("wrappedList"); wl.textContent = ""; (c.list || []).forEach(x => { const sp = document.createElement("span"); sp.textContent = x; wl.appendChild(sp); });
   $("wrappedDots").innerHTML = wrappedCards.map((_, i) =>
     '<span style="width:8px;height:8px;border-radius:50%;background:' + (i === wrappedIdx ? "var(--brand)" : "var(--border)") + '"></span>').join("");
   $("wrappedPrev").style.opacity = wrappedIdx === 0 ? "0.3" : "1";
@@ -1418,9 +1450,10 @@ function showWrapped(){
   wrappedIdx = 0;
   renderWrappedCard();
   $("wrappedModal").style.display = "block";
+  document.body.classList.add("wrapped-open");
   buzz(15);
 }
-function closeWrapped(){ $("wrappedModal").style.display = "none"; }
+function closeWrapped(){ $("wrappedModal").style.display = "none"; document.body.classList.remove("wrapped-open"); }
 $("wrappedPrev") && $("wrappedPrev").addEventListener("click", () => { if (wrappedIdx > 0){ wrappedIdx--; renderWrappedCard(); buzz(8); } });
 $("wrappedNext") && $("wrappedNext").addEventListener("click", () => { if (wrappedIdx < wrappedCards.length - 1){ wrappedIdx++; renderWrappedCard(); buzz(8); } });
 $("wrappedClose") && $("wrappedClose").addEventListener("click", closeWrapped);
@@ -2633,12 +2666,14 @@ async function renderRivals(){
   }
   if (!sbReady()){
     $("rivalBoard").innerHTML = '<div class="note">'+t("rivals.not_connected")+'</div>';
+    $("rivalBoard").appendChild(retryBtn(() => renderRivals()));
     return;
   }
   try {
     renderLeagueToggle();
     const el = $("rivalBoard");
     el.textContent = "";
+    for (let i = 0; i < 5; i++){ const sk = document.createElement("div"); sk.className = "skel-row"; sk.setAttribute("aria-hidden", "true"); el.appendChild(sk); }
     if (leagueMode === "weekly"){
       /* THIS WEEK: stamps collected since Monday; the rolling 7-day drop lives here and only here */
       const [{ data: prog, error: e1 }, { data: profs, error: e2 }] = await Promise.all([
@@ -2733,7 +2768,7 @@ async function renderRivals(){
     el.textContent = "";
     const err = document.createElement("div");
     err.className = "note"; err.textContent = t("rivals.load_error");
-    el.appendChild(err);
+    el.appendChild(err); el.appendChild(retryBtn(() => renderRivals()));
   }
 }
 function escapeHtml(s){ return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
