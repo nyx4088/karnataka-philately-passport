@@ -2158,7 +2158,7 @@ function rivalRestore(){
     } catch(e){
       /* definitive answers only: the server says there is no session / no profile */
       console.warn("rivals restore:", e.message);
-      try { localStorage.removeItem("sq_rivals_joined"); localStorage.removeItem("sq_rivals_uploaded"); } catch(_){}
+      try { localStorage.removeItem("sq_rivals_joined"); localStorage.removeItem("sq_rivals_uploaded"); localStorage.removeItem("sq_rivals_synced_sig"); } catch(_){}
       rivalUser = null; rivalProfile = null;
     } finally { rivalRestoring = null; }
   })();
@@ -2295,6 +2295,7 @@ async function rivalLeave(){
   try {
     localStorage.removeItem("sq_rivals_joined");
     localStorage.removeItem("sq_rivals_uploaded");
+    localStorage.removeItem("sq_rivals_synced_sig");
     localStorage.removeItem("sq_photo_cleanup");
     localStorage.removeItem("sq_shared_photos");
     localStorage.removeItem("sq_rivals_ever_joined");
@@ -2337,6 +2338,23 @@ function renderRivalEmailState(){
 }
 // sync visited array + new photos to Supabase (debounced)
 let syncT = 0, syncRunning = false, syncAgain = false;
+/* Auto-sync bookkeeping: remember the exact local progress last pushed to the
+   server, so opening the app (or returning to the foreground / back online)
+   can tell whether anything is unsynced and push it without a tap. Stamps
+   marked offline used to sit unsynced indefinitely if the app was closed
+   before the connection returned: the online event never fires on a fresh
+   open, and nothing else retried until the next stamp was marked. */
+function rivalProgressSig(){
+  return Object.keys(state.visited).map(Number).filter(n => n >= 1 && n <= 100)
+    .sort((a,b) => a - b).map(n => n + ":" + state.visited[n]).join(",");
+}
+function rivalSyncDirty(){
+  /* only users already on the leaderboard auto-sync; join alone still does
+     not put anyone on the board, the first Upload tap stays explicit */
+  if (!rivalsJoined() || !rivalsUploaded()) return false;
+  try { return localStorage.getItem("sq_rivals_synced_sig") !== rivalProgressSig(); }
+  catch(e){ return false; }
+}
 function rivalSync(){
   /* background count sync runs ONLY for users who joined AND uploaded */
   if (!rivalsJoined() || !rivalsUploaded()) return;
@@ -2355,6 +2373,7 @@ async function doRivalSync(force){
     if (!force && !RIVAL_AUTO_RETURN && rivalDroppedMarker()) return false;
     if (!navigator.onLine) return false; /* offline-first: stamps are already saved locally; sync retries on the next change or when back online */
     if (!(await rivalEnsureUser())) return false;
+    const sigAtSync = rivalProgressSig();
     const visited = Object.keys(state.visited).map(Number).filter(n => n >= 1 && n <= 100);
     /* All Time = max collected: never let an un-mark or a smaller imported backup lower the stamps already
        on the server. The count array is the union with what is stored; the dated record (This Week) is
@@ -2374,6 +2393,10 @@ async function doRivalSync(force){
       ({ error } = await sb.from("progress").upsert(row));
     }
     if (error){ console.warn("rival sync:", error.message); return false; }
+    /* progress is on the server: record what was pushed so the next app open
+       knows there is nothing unsynced. A failed sync leaves the old signature
+       in place, so the retry happens silently on the next mark/open/online. */
+    try { localStorage.setItem("sq_rivals_synced_sig", sigAtSync); } catch(e){}
     if (state.sharePhotos) await rivalSharePhotos();
     checkCompletion().catch(()=>{});
     return true;
@@ -2400,6 +2423,12 @@ async function rivalSharePhotos(){
   try { localStorage.setItem("sq_shared_photos", JSON.stringify(shared)); } catch(e){}
 }
 window.addEventListener("online", () => { rivalSync(); });
+/* installed PWAs often resume without a reload, which is the same "app open"
+   moment for unsynced stamps: push them when the app comes back to front.
+   Share-on users also sync so a photo taken offline still goes up. */
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && navigator.onLine && (rivalSyncDirty() || (state.sharePhotos && rivalsJoined() && rivalsUploaded()))) rivalSync();
+});
 // delete shared photo copies from Supabase storage; ns omitted = all
 async function rivalRemovePhotos(ns){
   if (!sbReady() || !rivalUser) return;
@@ -2591,6 +2620,7 @@ async function rivalTerminateAccount(){
   try {
     localStorage.removeItem("sq_rivals_joined");
     localStorage.removeItem("sq_rivals_uploaded");
+    localStorage.removeItem("sq_rivals_synced_sig");
     localStorage.removeItem("sq_photo_cleanup");
     localStorage.removeItem("sq_shared_photos");
     localStorage.removeItem("sq_rivals_dropped");
@@ -3033,8 +3063,12 @@ try { renderGrid(); } catch(e){ console.warn("renderGrid", e); }
 /* Rule 2: show the completion warning (or terminate, if the 5 days are over) */
 try { checkCompletion().catch(()=>{}); } catch(e){ console.warn("checkCompletion", e); }
 
-/* Rivals is fully opt-in: no auto-init. Nothing (account, profile, sync) happens
-   until the user taps "Join" in the Rivals tab. See rivalJoin()/rivalUpload(). */
+/* Rivals is fully opt-in: nothing (account, profile, sync) happens until the
+   user taps "Join" in the Rivals tab, and nobody appears on the leaderboard
+   until they also tap "Upload my progress". See rivalJoin()/rivalUpload().
+   The one exception: users who already joined AND uploaded get their unsynced
+   stamps pushed automatically on open, so offline marks never wait for a tap. */
+try { if (navigator.onLine && (rivalSyncDirty() || (state.sharePhotos && rivalsJoined() && rivalsUploaded()))) rivalSync(); } catch(e){}
 splashSet(0.5);
 initSplash(); /* splash gates the first-run tutorial + deep link until it exits */
 /* Lenis smooth scroll: desktop fine-pointer only; phones keep native touch scrolling */
