@@ -65,9 +65,10 @@ function trapFocus(container, onClose){
    by the next toast. The backup nudge and install nudge both fire after the
    10th stamp, and the install toast used to replace the backup toast mid-read,
    losing its Back up action. Rules: plain toasts replace plain toasts (latest
-   wins, so rapid marking builds no backlog); action toasts queue behind
-   whatever is showing and run in order; a plain toast arriving while an
-   action toast is showing or queued is dropped, the action matters more. */
+   wins, so rapid marking builds no backlog); an action toast preempts a plain
+   toast immediately (plain feedback is disposable) but queues behind another
+   action toast; a plain toast arriving while an action toast is showing or
+   queued is dropped, the action matters more. */
 let toastQueue = [], toastCurrent = null;
 function toastShowNext(){
   const el = $("toast");
@@ -92,7 +93,8 @@ function toastShowNext(){
 function toastEnqueue(item){
   const actionPending = (toastCurrent && toastCurrent.label) || toastQueue.some(q => q.label);
   if (!item.label && actionPending) return;
-  if (!item.label && toastCurrent && !toastCurrent.label){
+  if (toastCurrent && !toastCurrent.label && !toastQueue.some(q => q.label)){
+    /* plain showing, nothing queued: a newer plain replaces it, an action preempts it */
     clearTimeout($("toast")._h); toastCurrent = null;
     toastQueue.unshift(item); toastShowNext(); return;
   }
