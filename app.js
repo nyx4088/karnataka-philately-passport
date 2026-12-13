@@ -2699,6 +2699,7 @@ async function renderRivals(){
       }
       weekly.sort((a,b) => b.count - a.count);
       weekly.splice(50);
+      el.textContent = ""; /* clear skeleton rows */
       if (!weekly.length){
         const d = document.createElement("div");
         d.className = "note"; d.style.cssText = "text-align:center;padding:24px";
@@ -2733,6 +2734,7 @@ async function renderRivals(){
       });
       shown = shown.filter(r => !done[r.id]);
     } catch(e){ console.warn("rivals completion filter:", e.message); }
+    el.textContent = ""; /* clear skeleton rows */
     if (!shown.length){
       const empty = document.createElement("div");
       empty.className = "empty-state";
