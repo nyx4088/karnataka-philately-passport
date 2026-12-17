@@ -1929,56 +1929,6 @@ function drawThread(x, x0, y0, x1, y1, C){
   x.quadraticCurveTo((x0+x1)/2, Math.max(y0,y1)+40, x1, y1);
   x.stroke();
 }
-async function drawStoryCard(withPhotos){
-  const W=1080, H=1920, cv=document.createElement("canvas"); cv.width=W; cv.height=H;
-  const x=cv.getContext("2d"), C=shareColors();
-  const FD='Fraunces,Georgia,serif', FS='DM Sans,system-ui,sans-serif';
-  x.fillStyle=C.paper; x.fillRect(0,0,W,H);
-  x.strokeStyle=C.subtle; x.lineWidth=3; x.strokeRect(40,40,W-80,H-80);
-  const cx=W/2, c=visitedCount();
-  // compact header (y 250-680)
-  drawPostmark(x, cx, 330, 62, C.brand);
-  x.save(); x.translate(cx,330); x.rotate(-0.12);
-  x.fillStyle=C.brand; x.font="600 38px "+FD; x.textAlign="center"; x.fillText("100",0,13); x.restore();
-  x.fillStyle=C.ink; x.font="600 40px "+FD; x.fillText("MY PHILATELY JOURNEY", cx, 440);
-  x.font="600 110px "+FD; x.fillStyle=C.brand; x.fillText(c+"", cx, 570);
-  x.font="400 32px "+FS; x.fillStyle=C.ink2; x.fillText("of 100 post offices", cx, 620);
-  const bw=W-400; x.fillStyle=C.subtle; x.fillRect((W-bw)/2, 650, bw, 18);
-  x.fillStyle=C.collected; x.fillRect((W-bw)/2, 650, bw*c/100, 18);
-  // polaroids on thread (y 720-1560): 9 max, 3 per row
-  const photos = withPhotos ? await recentPhotos(9) : [];
-  const visited = LOCATIONS.filter(l => state.visited[l.n]).sort((a,b)=>b.n-a.n);
-  const items = [];
-  for (let i=0; i<9 && i<visited.length; i++){
-    const l = visited[i];
-    const ph = photos.find(p => p.n === l.n);
-    items.push({ n:l.n, name:l.name, photo:ph });
-  }
-  const pw=300, ph=220, gapX=30, gapY=24;
-  const cols=3, rows=Math.max(3, Math.ceil(items.length/cols));
-  const tw=cols*pw+(cols-1)*gapX, tx0=cx-tw/2;
-  const ty0=730;
-  // thread across top
-  drawThread(x, tx0-20, ty0-28, tx0+tw+20, ty0-28, C);
-  for (let i=0; i<items.length; i++){
-    const r=Math.floor(i/cols), col=i%cols;
-    const px=tx0+col*(pw+gapX), py=ty0+r*(ph+gapY);
-    await drawPolaroid(x, px, py, pw, ph, items[i].photo, items[i].n, items[i].name, C);
-  }
-  // "+N more"
-  const remaining = c - items.length;
-  let fy = ty0 + rows*(ph+gapY) + 12;
-  if (remaining > 0){
-    x.font="500 32px "+FS; x.fillStyle=C.ink2; x.textAlign="center";
-    x.fillText("+"+remaining+" more stamp"+(remaining>1?"s":"")+" collected", cx, fy); fy += 40;
-  }
-  // footer (above 1670)
-  x.font="600 34px "+FD; x.fillStyle=C.ink; x.textAlign="center";
-  x.fillText("STAMPQUEST", cx, 1200);
-  x.font="400 24px "+FS; x.fillStyle=C.ink2;
-  x.fillText(EXPORT_LINK, cx, 1240);
-  return cv;
-}
 /* ---- Map postcard export (v82): Karnataka map at the centre, app name and count
    above it, collected photos in a framed wreath around the map and beside the
    name, canvas-postcard texture with an attested postmark. Layout engine adapted
@@ -2381,7 +2331,10 @@ async function drawShareCard(withPhotos){
   x.fillStyle=C.paper; x.fillRect(0,0,W,H);
   x.strokeStyle=C.subtle; x.lineWidth=3; x.strokeRect(40,40,W-80,H-80);
   const cx=W/2, c=visitedCount();
-  const hx=130, hy=140;
+  /* header block (postmark + title) centred as one unit */
+  x.font="700 44px "+FD;
+  const titleW = x.measureText("MY PHILATELY JOURNEY").width;
+  const hx = cx - (100 + 25 + titleW)/2 + 50, hy=140;
   drawPostmark(x, hx, hy, 50, C.brand);
   x.save(); x.translate(hx,hy); x.rotate(-0.12);
   x.fillStyle=C.brand; x.font="600 34px "+FD; x.textAlign="center"; x.fillText("100",0,12); x.restore();
@@ -2412,10 +2365,13 @@ async function drawShareCard(withPhotos){
     const ph = photos.find(p => p.n === l.n);
     items.push({ n:l.n, name:l.name, photo:ph });
   }
-  const pw=260, ph2=210, gapX=30, gapY=55;
+  const pw=260, ph2=205, gapX=30, gapY=48;
   const cols=3, rows=Math.ceil(items.length/cols);
   const tw=cols*pw+(cols-1)*gapX, tx0=cx-tw/2;
-  const ty0=360;
+  const remaining0 = c - items.length;
+  const gridH = rows ? rows*ph2 + (rows-1)*gapY : 0;
+  const areaTop = 340, areaBottom = remaining0 > 0 ? 1060 : 1130;
+  const ty0 = areaTop + Math.max(0, (areaBottom - areaTop - gridH)/2);
   for (let i=0; i<items.length; i++){
     const r=Math.floor(i/cols), col=i%cols;
     const x0=tx0+col*(pw+gapX), y0=ty0+r*(ph2+gapY);
@@ -2424,8 +2380,8 @@ async function drawShareCard(withPhotos){
     }
     await drawPolaroid(x, x0, y0, pw, ph2, items[i].photo, items[i].n, items[i].name, C);
   }
-  const remaining = c - items.length;
-  let pillY = ty0 + rows*(ph2+gapY) - gapY + 55;
+  const remaining = remaining0;
+  let pillY = ty0 + gridH + 28;
   if (remaining > 0 && items.length > 0){
     const pillText = "+"+remaining+" collected";
     x.font="600 26px "+FS;
@@ -2438,18 +2394,17 @@ async function drawShareCard(withPhotos){
     x.stroke();
     x.fillStyle=C.brand; x.textAlign="center";
     x.fillText(pillText, cx, py0 + pth/2 + 9);
-    pillY += pth + 30;
-  } else if (items.length === 0){
-    pillY = ty0 + 40;
   }
-  const fy = Math.max(pillY + 40, H - 180);
+  /* footer fixed inside the border (bottom edge H-40): link baseline
+     H-112, clear of the frame at every stamp count */
+  const fy = H - 150;
   x.font="700 36px "+FD; x.fillStyle=C.ink; x.textAlign="center";
   x.fillText("STAMPQUEST", cx, fy);
   x.font="400 22px "+FS; x.fillStyle=C.ink2;
   x.fillText(EXPORT_LINK, cx, fy+38);
   return cv;
 }
-let shareFmt = "post";
+let shareFmt = "story";
 /* Preview and export must always match the selected format. Every format
    switch and every threads/photos toggle re-renders the preview; a sequence
    token drops stale async renders so rapid switching settles on the last
@@ -2461,8 +2416,7 @@ async function renderSharePreview(){
   const withPhotos = $("sharePhotos").checked;
   const threads = !$("shareThreads") || $("shareThreads").checked;
   try { await document.fonts.ready; } catch(e){}
-  const cv = fmt === "map" ? await drawMapStoryAuto(withPhotos, threads)
-    : fmt === "story" ? await drawStoryCard(withPhotos)
+  const cv = fmt === "story" ? await drawMapStoryAuto(withPhotos, threads)
     : await drawShareCard(withPhotos);
   if (seq !== shareRenderSeq) return null; /* superseded by a newer switch */
   const prev = document.getElementById("sharePreview");
@@ -2479,11 +2433,19 @@ async function renderSharePreview(){
   }
   return { cv, fmt };
 }
+/* Thread lines belong to the Story (map postcard) only: hide the row
+   entirely for Post so it never looks like it applies to the journey card. */
+function syncShareFmtUI(){
+  const row = $("shareThreadsRow");
+  if (row) row.style.display = shareFmt === "story" ? "" : "none";
+}
 document.querySelectorAll("#shareFmt .seg").forEach(b => b.onclick = () => {
   shareFmt = b.dataset.fmt;
   document.querySelectorAll("#shareFmt .seg").forEach(x => x.classList.toggle("on", x === b));
+  syncShareFmtUI();
   renderSharePreview();
 });
+syncShareFmtUI();
 ["shareThreads", "sharePhotos"].forEach(id => {
   const el = $(id);
   if (el) el.addEventListener("change", () => renderSharePreview());
@@ -2500,7 +2462,7 @@ $("btnShare").onclick = async () => {
   while (!rendered) rendered = await renderSharePreview();
   const { cv, fmt } = rendered;
   const blob = await new Promise(r => cv.toBlob(r,"image/png"));
-  const fname = fmt === "map" ? "stampquest-map-postcard.png" : fmt === "story" ? "stampquest-story.png" : "stampquest-journey.png";
+  const fname = fmt === "story" ? "stampquest-map-postcard.png" : "stampquest-journey.png";
   const file = new File([blob], fname, {type:"image/png"});
   const url = "https://" + EXPORT_LINK + "/";
   if (navigator.canShare && navigator.canShare({ files:[file] })){
