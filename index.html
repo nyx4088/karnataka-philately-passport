@@ -102,11 +102,17 @@ body{font-variant-numeric:tabular-nums}
 body.has-term .view{top:var(--termH,220px)}
 #termBanner .term-label{font-size:11px;letter-spacing:.14em;font-weight:800;color:#ffb020}
 #termBanner .term-count{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:22px;font-weight:800;color:#ffb020}
-.recent-item{flex:none;width:72px;text-align:center;cursor:pointer}
-.recent-ring{width:64px;height:64px;border-radius:50%;padding:3px;background:linear-gradient(135deg,var(--brand),var(--gold));margin:0 auto 6px}
-.recent-ring>div{width:100%;height:100%;border-radius:50%;background:var(--surface);display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:24px}
-.recent-ring img{width:100%;height:100%;object-fit:cover}
+.recent-item{flex:none;width:76px;text-align:center;cursor:pointer;background:none;border:0;padding:0;color:inherit;font:inherit}
+.recent-item:active .recent-ring{transform:scale(.96)}
+.recent-ring,.recent-name,.recent-date{display:block}
+.recent-ring{position:relative;width:68px;height:68px;border-radius:50%;padding:3px;background:linear-gradient(135deg,var(--brand),var(--gold));margin:0 auto 6px;box-shadow:0 2px 7px rgba(60,20,20,.16),inset 0 0 0 1px rgba(255,255,255,.35);transition:transform .15s ease}
+.recent-ring::after{content:"";position:absolute;inset:5px;border:1px dashed color-mix(in srgb,var(--surface) 78%,transparent);border-radius:50%;pointer-events:none;z-index:2}
+.recent-ring>div,.recent-ring>.recent-photo{position:relative;width:100%;height:100%;border-radius:50%;background:radial-gradient(circle at 35% 30%,color-mix(in srgb,var(--surface) 88%,var(--gold)),var(--surface));display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:24px;box-shadow:inset 0 0 0 1px var(--border-subtle)}
+.recent-ring img{display:block;width:100%;height:100%;object-fit:cover;object-position:center;filter:saturate(.94) contrast(1.03)}
+.recent-fallback{display:flex;align-items:center;justify-content:center;color:var(--brand)}
 .recent-name{font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.recent-date{margin-top:2px;font-family:var(--font-mono);font-size:9.5px;font-weight:500;letter-spacing:.02em;color:var(--ink-2);white-space:nowrap}
+@media (max-width:380px){.recent-item{width:72px}.recent-ring{width:64px;height:64px}.recent-date{font-size:9px}}
 #recentScroll::-webkit-scrollbar{display:none}
 .empty-state .note{max-width:260px;margin:0 auto}
 
@@ -849,7 +855,7 @@ html[data-theme="dark"] #map .leaflet-control-attribution a{color:#E8DFCF}
 
     <div id="recentStrip" style="display:none;margin:16px 0">
       <div class="serif" style="font-size:16px;margin-bottom:10px" data-i18n="recent.title">Recent stamps</div>
-      <div id="recentScroll" style="display:flex;gap:14px;overflow-x:auto;padding-bottom:8px"></div>
+      <div id="recentScroll" style="display:flex;gap:12px;overflow-x:auto;padding:2px 2px 10px"></div>
     </div>
 
   </div>

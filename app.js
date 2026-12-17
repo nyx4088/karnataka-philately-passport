@@ -1053,7 +1053,7 @@ async function removePhoto(n){
   if (!confirm(t("confirm.remove_photo"))) return;
   await photoDel(n);
   if (typeof rivalRemovePhotos === "function") rivalRemovePhotos([n]);
-  save(); renderSheetBody(byN[n]); renderGrid(); renderPhotoMeter();
+  save(); renderSheetBody(byN[n]); renderGrid(); renderRecent(); renderPhotoMeter();
   toast(t("toast.photo_removed"));
 }
 
@@ -1486,21 +1486,55 @@ function renderSOTD(){
     try { localStorage.setItem("sotd_dismissed", todayYMD()); } catch(e){}
   };
 }
+let recentRenderSeq = 0;
+let recentPhotoURLs = [];
+function recentDateLabel(value){
+  if (!/^\d{4}-\d{2}-\d{2}/.test(String(value || ""))) return "";
+  const d = parseYMD(value);
+  if (isNaN(d.getTime())) return "";
+  return d.toLocaleDateString(state.lang === "kn" ? "kn-IN" : "en-IN",
+    { day:"numeric", month:"short", year:"numeric" });
+}
 function renderRecent(){
   const strip = $("recentStrip"), scroll = $("recentScroll");
   if (!strip || !scroll) return;
+  const seq = ++recentRenderSeq;
+  recentPhotoURLs.forEach(u => { try { URL.revokeObjectURL(u); } catch(e){} });
+  recentPhotoURLs = [];
   const vis = LOCATIONS.filter(l => state.visited[l.n])
-    .sort((a,b) => String(state.visited[b.n]).localeCompare(String(state.visited[a.n])))
+    .sort((a,b) => String(state.visited[b.n]).localeCompare(String(state.visited[a.n])) || a.n - b.n)
     .slice(0, 6);
-  if (!vis.length){ strip.style.display = "none"; return; }
+  if (!vis.length){ strip.style.display = "none"; scroll.innerHTML = ""; return; }
   strip.style.display = "block";
+  const envelope = '<span class="recent-fallback" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></span>';
   scroll.innerHTML = vis.map(l => {
-    const photo = (state.photos && state.photos[l.n]) ? '<img src="' + state.photos[l.n] + '" alt="">' : "✉";
-    return '<div class="recent-item" data-n="' + l.n + '"><div class="recent-ring"><div>' + photo + '</div></div>' +
-      '<div class="recent-name">' + esc(dispName(l).split(" ")[0]) + '</div></div>';
+    const date = recentDateLabel(state.visited[l.n]);
+    const label = date ? t("recent.open_aria", { name: dispName(l), date }) : dispName(l);
+    return '<button type="button" class="recent-item" data-n="' + l.n + '" aria-label="' + esc(label) + '">' +
+      '<span class="recent-ring"><span class="recent-photo">' + envelope + '</span></span>' +
+      '<span class="recent-name">' + esc(dispName(l).split(" ")[0]) + '</span>' +
+      (date ? '<span class="recent-date">' + esc(date) + '</span>' : '') +
+      '</button>';
   }).join("");
   scroll.querySelectorAll(".recent-item").forEach(el => {
-    el.onclick = () => { openLocation(+el.dataset.n); buzz(8); };
+    el.onclick = () => { openLocation(+el.dataset.n, { pan:false }); buzz(8); };
+    const n = +el.dataset.n;
+    /* The user's pasted photos live in IndexedDB (the old state.photos lookup
+       never matched them, hence the generic envelopes). Thumbnails keep the
+       row fast; the envelope remains the no-photo fallback. */
+    photoGet(n).then(rec => {
+      if (seq !== recentRenderSeq || !el.isConnected) return;
+      const blob = rec && (rec.thumb || rec.full);
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      recentPhotoURLs.push(url);
+      const box = el.querySelector(".recent-photo");
+      if (!box) return;
+      const img = document.createElement("img");
+      img.src = url; img.alt = ""; img.decoding = "async";
+      box.replaceChildren(img);
+      el.dataset.hasPhoto = "1";
+    }).catch(()=>{});
   });
 }
 
@@ -2557,6 +2591,8 @@ function applyLang(){
   });
   // re-render dynamic content
   if (typeof renderGrid === "function") renderGrid();
+  if (typeof renderJourney === "function") renderJourney();
+  if (typeof renderRecent === "function") renderRecent();
   if (typeof renderDistricts === "function") renderDistricts();
   if (typeof renderRivals === "function" && rivalProfile) renderRivals();
   if (typeof renderPhotoMeter === "function") renderPhotoMeter();
