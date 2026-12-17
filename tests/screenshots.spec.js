@@ -45,11 +45,22 @@ for (const theme of ['light', 'dark']) {
       await setup(page, theme, lang);
       await page.click('[data-tab="explore"]');
       await page.waitForTimeout(1000);
-      // Centred overview clusters every pin; zoom in so individual pins exist.
+      // Centred overview clusters nearly every pin, and the first free pin can
+      // sit under the header card. Zoom in, then click a pin whose centre
+      // actually receives pointer events.
       await page.evaluate(() => map.setView([12.87, 74.84], 11, { animate: false }));
       await page.waitForTimeout(800);
-      // Click first map pin
-      await page.click('.mk:not(.mk-cluster)');
+      const pin = await page.evaluate(() => {
+        for (const el of document.querySelectorAll('.mk:not(.mk-cluster)')) {
+          const r = el.getBoundingClientRect();
+          const x = r.left + r.width / 2, y = r.top + r.height / 2;
+          const hit = document.elementFromPoint(x, y);
+          if (hit && (hit === el || el.contains(hit))) return { x, y };
+        }
+        return null;
+      });
+      if (!pin) throw new Error('no clickable map pin found');
+      await page.mouse.click(pin.x, pin.y);
       await page.waitForTimeout(1000);
       await page.screenshot({ path: `${OUT}/${tag}-office-sheet.png` });
     });
