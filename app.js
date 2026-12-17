@@ -1878,6 +1878,9 @@ async function recentPhotos(limit){
     });
   } catch(e){ return []; }
 }
+/* Printed link on every export card: canonical, identical on any host
+   (never the serving origin, so previews/localhost never leak into shares). */
+const EXPORT_LINK = "nyx4088.github.io/karnataka-philately-passport";
 function drawPostmark(x, cx, cy, r, brand){
   x.strokeStyle = brand; x.lineWidth = r*0.055;
   x.beginPath(); x.arc(cx, cy, r, 0, 7); x.stroke();
@@ -1973,8 +1976,7 @@ async function drawStoryCard(withPhotos){
   x.font="600 34px "+FD; x.fillStyle=C.ink; x.textAlign="center";
   x.fillText("STAMPQUEST", cx, 1200);
   x.font="400 24px "+FS; x.fillStyle=C.ink2;
-  const url=(location.origin+location.pathname).replace(/^https?:\/\//,"");
-  x.fillText(url, cx, 1240);
+  x.fillText(EXPORT_LINK, cx, 1240);
   return cv;
 }
 /* ---- Map postcard export (v82): Karnataka map at the centre, app name and count
@@ -2361,7 +2363,7 @@ async function drawMapPostcard(cardsIn, useThread){
   }
   x.fillStyle = C.ink; x.font = "700 28px " + FD; x.fillText("STAMPQUEST", cx, 1830);
   x.fillStyle = C.ink2; x.font = "400 19px " + FS;
-  x.fillText((location.origin + location.pathname).replace(/^https?:\/\//, ""), cx, 1854);
+  x.fillText(EXPORT_LINK, cx, 1854);
   return cv;
 }
 async function drawMapStoryAuto(withPhotos, useThread){
@@ -2444,8 +2446,7 @@ async function drawShareCard(withPhotos){
   x.font="700 36px "+FD; x.fillStyle=C.ink; x.textAlign="center";
   x.fillText("STAMPQUEST", cx, fy);
   x.font="400 22px "+FS; x.fillStyle=C.ink2;
-  const url=(location.origin+location.pathname).replace(/^https?:\/\//,"");
-  x.fillText(url, cx, fy+38);
+  x.fillText(EXPORT_LINK, cx, fy+38);
   return cv;
 }
 let shareFmt = "post";
@@ -2501,7 +2502,7 @@ $("btnShare").onclick = async () => {
   const blob = await new Promise(r => cv.toBlob(r,"image/png"));
   const fname = fmt === "map" ? "stampquest-map-postcard.png" : fmt === "story" ? "stampquest-story.png" : "stampquest-journey.png";
   const file = new File([blob], fname, {type:"image/png"});
-  const url = location.origin + location.pathname;
+  const url = "https://" + EXPORT_LINK + "/";
   if (navigator.canShare && navigator.canShare({ files:[file] })){
     try{ await navigator.share({ files:[file], title:"My StampQuest journey", text:"I've collected "+visitedCount()+" of 100 Karnataka Philately Passport stamps! "+url }); return; }
     catch(e){ if (e && e.name === "AbortError") return; }
