@@ -45,6 +45,9 @@ for (const theme of ['light', 'dark']) {
       await setup(page, theme, lang);
       await page.click('[data-tab="explore"]');
       await page.waitForTimeout(1000);
+      // Centred overview clusters every pin; zoom in so individual pins exist.
+      await page.evaluate(() => map.setView([12.87, 74.84], 11, { animate: false }));
+      await page.waitForTimeout(800);
       // Click first map pin
       await page.click('.mk:not(.mk-cluster)');
       await page.waitForTimeout(1000);
