@@ -1,4 +1,4 @@
-const CACHE = "stampquest-v80";
+const CACHE = "stampquest-v82";
 const SHELL = [
   "./",
   "index.html",

@@ -1966,6 +1966,268 @@ async function drawStoryCard(withPhotos){
   x.fillText(url, cx, 1240);
   return cv;
 }
+/* ---- Map postcard export (v82): Karnataka map at the centre, app name and count
+   above it, collected photos in a framed wreath around the map and beside the
+   name, canvas-postcard texture with an attested postmark. Layout engine adapted
+   from the v81/v82 map-ring card: cards sit level with the compass direction of
+   their office, relaxed apart, never covering the map or the header. ---- */
+function pcHash(i, m){ const v = Math.sin(i * 127.1 + m * 311.7) * 43758.5453; return v - Math.floor(v); }
+function drawCanvasTexture(x, W, H, C){
+  /* woven canvas: faint warp/weft lines plus deterministic fibre speckle */
+  x.save();
+  x.globalAlpha = 0.05; x.strokeStyle = C.ink2; x.lineWidth = 1;
+  x.beginPath();
+  for (let gx = 0; gx <= W; gx += 5){ x.moveTo(gx + .5, 0); x.lineTo(gx + .5, H); }
+  for (let gy = 0; gy <= H; gy += 5){ x.moveTo(0, gy + .5); x.lineTo(W, gy + .5); }
+  x.stroke();
+  x.globalAlpha = 0.07; x.fillStyle = C.ink2;
+  for (let i = 0; i < 5200; i++){
+    const px = pcHash(i, 11) * W, py = pcHash(i, 12) * H;
+    x.fillRect(px, py, 2.2, 1.1);
+  }
+  x.globalAlpha = 0.05; x.fillStyle = "#FFFFFF";
+  for (let i = 0; i < 2600; i++){
+    const px = pcHash(i, 13) * W, py = pcHash(i, 14) * H;
+    x.fillRect(px, py, 2, 1);
+  }
+  /* soft vignette so the edges feel like aged card */
+  const g = x.createRadialGradient(W/2, H/2, H*0.32, W/2, H/2, H*0.72);
+  g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(60,40,20,0.14)");
+  x.globalAlpha = 1; x.fillStyle = g; x.fillRect(0, 0, W, H);
+  x.restore();
+}
+function drawPostcardFrame(x, W, H, C){
+  x.save();
+  x.strokeStyle = C.brand; x.lineWidth = 3; x.globalAlpha = .85;
+  x.strokeRect(34, 34, W - 68, H - 68);
+  /* perforated stamp edge just inside the frame */
+  x.globalAlpha = .55; x.lineWidth = 2.4; x.setLineDash([1, 13]); x.lineCap = "round";
+  x.strokeRect(56, 56, W - 112, H - 112);
+  x.setLineDash([]);
+  x.restore();
+}
+function drawAttestedPostmark(x, cx, cy, r, C){
+  const FD = 'Fraunces,Georgia,serif', FS = 'DM Sans,system-ui,sans-serif';
+  const now = new Date();
+  const MON = ["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"];
+  const dateStr = now.getDate() + " " + MON[now.getMonth()] + " " + now.getFullYear();
+  x.save(); x.translate(cx, cy); x.rotate(-0.16);
+  x.globalAlpha = .82; x.strokeStyle = C.brand; x.fillStyle = C.brand;
+  x.lineWidth = r * 0.045; x.beginPath(); x.arc(0, 0, r, 0, 7); x.stroke();
+  x.lineWidth = r * 0.02; x.beginPath(); x.arc(0, 0, r * 0.72, 0, 7); x.stroke();
+  /* curved town text around the top of the ring */
+  const ring = "MANGALURU · KARNATAKA · ";
+  x.font = "700 " + Math.round(r * 0.17) + "px " + FS; x.textAlign = "center"; x.textBaseline = "middle";
+  const rr = r * 0.86, span = Math.PI * 1.25;
+  for (let i = 0; i < ring.length; i++){
+    const a = -Math.PI / 2 - span / 2 + span * (i / (ring.length - 1));
+    x.save(); x.translate(Math.cos(a) * rr, Math.sin(a) * rr); x.rotate(a + Math.PI / 2);
+    x.fillText(ring[i], 0, 0); x.restore();
+  }
+  x.font = "700 " + Math.round(r * 0.2) + "px " + FS;
+  x.fillText(dateStr, 0, -r * 0.14);
+  x.font = "600 " + Math.round(r * 0.24) + "px " + FD;
+  x.fillText("ATTESTED", 0, r * 0.2);
+  x.font = "400 " + Math.round(r * 0.13) + "px " + FS;
+  x.fillText("· 100 ·", 0, r * 0.46);
+  x.restore();
+}
+async function drawMapPostcard(photosIn, useThread){
+  const W = 1080, H = 1920, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+  const x = cv.getContext("2d"), C = shareColors();
+  const FD = 'Fraunces,Georgia,serif', FS = 'DM Sans,system-ui,sans-serif';
+  const dark = state.theme === "dark";
+  const frameCol = dark ? "#2A241D" : "#FFFDF4";
+  const capInk = dark ? "#F3EDE0" : "#1F1B16";
+  /* cap the wreath at the 48 most recent photos so big collections stay composed */
+  const photos = photosIn.slice(0, 48);
+  const capped = photosIn.length - photos.length;
+  x.fillStyle = C.paper; x.fillRect(0, 0, W, H);
+  drawCanvasTexture(x, W, H, C);
+  drawPostcardFrame(x, W, H, C);
+  const cx = W / 2, c = visitedCount(), CY = 1010;
+  /* ---- header: app name and count above the map ---- */
+  x.textAlign = "center"; x.textBaseline = "alphabetic";
+  x.fillStyle = C.brand; x.font = "700 27px " + FS;
+  try { x.letterSpacing = "6px"; } catch(e){}
+  x.fillText("KARNATAKA PHILATELY PASSPORT", cx, 128);
+  try { x.letterSpacing = "0px"; } catch(e){}
+  x.fillStyle = C.ink; x.font = "700 96px " + FD;
+  x.fillText("STAMPQUEST", cx, 228);
+  x.font = "600 30px " + FS; x.fillStyle = C.ink2;
+  x.fillText("—  my postcard from the road  —", cx, 272);
+  /* count, big and clear */
+  const countStr = c + "", restStr = " / 100";
+  x.font = "700 104px " + FD;
+  const cw1 = x.measureText(countStr).width;
+  x.font = "600 52px " + FD;
+  const cw2 = x.measureText(restStr).width;
+  const sx0 = cx - (cw1 + cw2) / 2;
+  x.textAlign = "left"; x.fillStyle = C.brand; x.font = "700 104px " + FD;
+  x.fillText(countStr, sx0, 392);
+  x.fillStyle = C.ink2; x.font = "600 52px " + FD;
+  x.fillText(restStr, sx0 + cw1, 392);
+  x.textAlign = "center"; x.font = "400 31px " + FS; x.fillStyle = C.ink2;
+  x.fillText("post offices collected", cx, 438);
+  /* ---- map, the hero at the centre ---- */
+  const rings = kaRings && kaRings.length ? kaRings : null;
+  const pts = rings ? rings.flat() : LOCATIONS.map(l => [l.lat, l.lng]);
+  let minLa = 90, maxLa = -90, minLn = 180, maxLn = -180;
+  pts.forEach(([la, ln]) => { if (la < minLa) minLa = la; if (la > maxLa) maxLa = la; if (ln < minLn) minLn = ln; if (ln > maxLn) maxLn = ln; });
+  const k = Math.cos(((minLa + maxLa) / 2) * Math.PI / 180);
+  const N0 = photos.length;
+  const mapK = N0 <= 20 ? 1 : N0 <= 36 ? 0.92 : 0.84;
+  const mw = 580 * mapK, mh = 700 * mapK;
+  const sc = Math.min(mw / ((maxLn - minLn) * k), mh / (maxLa - minLa));
+  const offX = cx - ((maxLn - minLn) * k * sc) / 2, offY = CY - ((maxLa - minLa) * sc) / 2;
+  const P = (la, ln) => [offX + (ln - minLn) * k * sc, offY + (maxLa - la) * sc];
+  const halfW = ((maxLn - minLn) * k * sc) / 2, halfH = ((maxLa - minLa) * sc) / 2;
+  const outline = rings ? rings.map(r => r.map(([la, ln]) => P(la, ln))) : [];
+  if (rings){
+    x.save(); x.globalAlpha = .38; x.fillStyle = C.subtle;
+    outline.forEach(r => { x.beginPath(); r.forEach(([px, py], i) => i ? x.lineTo(px, py) : x.moveTo(px, py)); x.closePath(); x.fill(); });
+    x.restore();
+    x.strokeStyle = C.brand; x.lineWidth = 4; x.lineJoin = "round";
+    outline.forEach(r => { x.beginPath(); r.forEach(([px, py], i) => i ? x.lineTo(px, py) : x.moveTo(px, py)); x.closePath(); x.stroke(); });
+  }
+  LOCATIONS.forEach(l => {
+    if (state.visited[l.n]) return;
+    const [px, py] = P(l.lat, l.lng);
+    x.beginPath(); x.arc(px, py, 4.5, 0, 7); x.fillStyle = C.ink2; x.globalAlpha = .35; x.fill(); x.globalAlpha = 1;
+  });
+  LOCATIONS.forEach(l => {
+    if (!state.visited[l.n]) return;
+    const [px, py] = P(l.lat, l.lng);
+    x.beginPath(); x.arc(px, py, 10.5, 0, 7); x.fillStyle = C.paper; x.fill();
+    x.beginPath(); x.arc(px, py, 7.5, 0, 7); x.fillStyle = C.collected; x.fill();
+  });
+  /* ---- wreath layout: framed photos around the map and beside the name ---- */
+  const AREA = { l: 78, r: W - 78, t: 104, b: 1636 };
+  const keep = [];
+  outline.forEach(r => { for (let i = 0; i < r.length; i++){ const a = r[i], b = r[(i + 1) % r.length]; const d = Math.hypot(b[0] - a[0], b[1] - a[1]); const n = Math.max(1, Math.ceil(d / 14)); for (let j = 0; j < n; j++) keep.push([a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n]); } });
+  if (outline.length){
+    const path = new Path2D(); outline.forEach(r => { r.forEach(([px, py], i) => i ? path.lineTo(px, py) : path.moveTo(px, py)); path.closePath(); });
+    for (let gx = cx - halfW; gx <= cx + halfW; gx += 26) for (let gy = CY - halfH; gy <= CY + halfH; gy += 26) if (x.isPointInPath(path, gx, gy)) keep.push([gx, gy]);
+  }
+  LOCATIONS.forEach(l => { if (state.visited[l.n]){ const [px, py] = P(l.lat, l.lng); keep.push([px, py]); } });
+  /* header keep-out: centre column only, so cards can sit beside the name */
+  for (let gx = 268; gx <= W - 268; gx += 26) for (let gy = 84; gy <= 462; gy += 26) keep.push([gx, gy]);
+  const freeArea = (AREA.r - AREA.l) * (AREA.b - AREA.t) - (2 * halfW) * (2 * halfH) * 0.78 - 544 * 378;
+  let S = Math.floor(Math.sqrt(Math.max(freeArea, 1) / (1.72 * Math.max(N0, 1))));
+  S = Math.max(86, Math.min(252, S));
+  const ph = Math.round(S * 0.78), cap = S >= 138 ? Math.round(S * 0.27) : 0, hh = ph + cap;
+  const items = photos.map((p, i) => { const l = byN[p.n]; const [px, py] = P(l.lat, l.lng); return { p, l, px, py, i }; });
+  items.forEach(it => { it.a = Math.atan2((it.py - CY) / Math.max(halfH, 1), (it.px - cx) / Math.max(halfW, 1)); });
+  const byA = items.slice().sort((p, q) => p.a - q.a), nn = byA.length;
+  const angd = (u, v) => { const d = Math.abs(u - v) % (2 * Math.PI); return d > Math.PI ? 2 * Math.PI - d : d; };
+  let bestK = 0, bestC = 1e9;
+  for (let kk = 0; kk < nn; kk++){ let cst = 0; for (let i = 0; i < nn; i++) cst += angd(byA[i].a, -Math.PI + 2 * Math.PI * ((i + kk) % nn) / nn); if (cst < bestC){ bestC = cst; bestK = kk; } }
+  byA.forEach((it, i) => { it.ea = -Math.PI + 2 * Math.PI * ((i + bestK) % nn) / nn; });
+  items.forEach((it, i) => {
+    const vx = 0.45 * Math.cos(it.a) + 0.55 * Math.cos(it.ea), vy = 0.45 * Math.sin(it.a) + 0.55 * Math.sin(it.ea), vl = Math.hypot(vx, vy) || 1;
+    const dx = vx / vl, dy = vy / vl;
+    const tx = dx > 0 ? (AREA.r - S / 2 - cx) / dx : dx < 0 ? (AREA.l + S / 2 - cx) / dx : 1e9;
+    const ty = dy > 0 ? (AREA.b - hh / 2 - CY) / dy : dy < 0 ? (AREA.t + hh / 2 - CY) / dy : 1e9;
+    const tmax = Math.min(tx, ty), tmin = Math.hypot(dx * halfW, dy * halfH) + S * 0.62;
+    const f = 0.22 + 0.78 * pcHash(i, 1);
+    const t = tmin + (Math.max(tmax, tmin) - tmin) * f;
+    it.x = it.tx = cx + dx * t + (pcHash(i, 2) - .5) * 40;
+    it.y = it.ty = CY + dy * t + (pcHash(i, 3) - .5) * 40;
+    it.rot = (pcHash(i, 4) - .5) * 0.17;
+  });
+  const m = 12;
+  for (let iter = 0; iter < 700; iter++){
+    items.forEach(it => { it.x += (it.tx - it.x) * 0.006; it.y += (it.ty - it.y) * 0.006; });
+    for (let a = 0; a < items.length; a++) for (let b = a + 1; b < items.length; b++){
+      const A = items[a], B = items[b];
+      const dx = B.x - A.x, dy = B.y - A.y, ox = 0.7 * S - Math.abs(dx), oy = 0.7 * hh - Math.abs(dy);
+      if (ox > 0 && oy > 0){
+        if (ox < oy){ const mv = ox / 2 + .1, sg = dx >= 0 ? 1 : -1; A.x -= sg * mv; B.x += sg * mv; }
+        else { const mv = oy / 2 + .1, sg = dy >= 0 ? 1 : -1; A.y -= sg * mv; B.y += sg * mv; }
+      }
+    }
+    items.forEach(it => {
+      let bx = 0, by = 0, bp = 0;
+      for (let q = 0; q < keep.length; q++){
+        const dx = it.x - keep[q][0], dy = it.y - keep[q][1];
+        const ox = S / 2 + m - Math.abs(dx), oy = hh / 2 + m - Math.abs(dy);
+        if (ox > 0 && oy > 0){
+          const p = Math.min(ox, oy);
+          if (p > bp){ bp = p; if (ox < oy){ bx = (dx >= 0 ? 1 : -1) * ox; by = 0; } else { bx = 0; by = (dy >= 0 ? 1 : -1) * oy; } }
+        }
+      }
+      it.x += bx; it.y += by;
+      it.x = Math.max(AREA.l + S / 2, Math.min(AREA.r - S / 2, it.x));
+      it.y = Math.max(AREA.t + hh / 2, Math.min(AREA.b - hh / 2, it.y));
+    });
+  }
+  /* threads under the cards, each tied to its pin */
+  if (useThread && items.length && items.length <= 16){
+    x.lineCap = "round";
+    items.forEach(it => {
+      x.beginPath(); x.moveTo(it.x, it.y);
+      x.quadraticCurveTo((it.x + it.px) / 2 + (it.y - it.py) * 0.08, (it.y + it.py) / 2 + 24, it.px, it.py);
+      x.strokeStyle = C.brand; x.lineWidth = S >= 150 ? 3 : 2; x.globalAlpha = .8; x.stroke(); x.globalAlpha = 1;
+      x.beginPath(); x.arc(it.px, it.py, 15, 0, 7); x.strokeStyle = C.brand; x.lineWidth = 3; x.globalAlpha = .75; x.stroke(); x.globalAlpha = 1;
+    });
+  }
+  /* framed photos, lower cards on top */
+  const order = items.slice().sort((a, b) => a.y - b.y);
+  for (const it of order){
+    x.save(); x.translate(it.x, it.y); x.rotate(it.rot);
+    const bx = -S / 2, by = -hh / 2, inset = Math.max(6, Math.round(S * 0.045));
+    x.shadowColor = "rgba(40,25,10,.35)"; x.shadowBlur = 13; x.shadowOffsetY = 5;
+    x.fillStyle = frameCol; x.fillRect(bx, by, S, hh);
+    x.shadowColor = "transparent";
+    x.strokeStyle = C.subtle; x.lineWidth = 1.6; x.strokeRect(bx + 3, by + 3, S - 6, hh - 6);
+    try {
+      const bmp = await createImageBitmap(it.p.thumb || it.p);
+      x.save(); x.beginPath(); x.rect(bx + inset, by + inset, S - inset * 2, ph - inset); x.clip();
+      const q = Math.max((S - inset * 2) / bmp.width, (ph - inset) / bmp.height);
+      x.drawImage(bmp, bx + inset - (bmp.width * q - (S - inset * 2)) / 2, by + inset - (bmp.height * q - (ph - inset)) / 2, bmp.width * q, bmp.height * q);
+      x.restore();
+    } catch(e){ x.fillStyle = C.subtle; x.fillRect(bx + inset, by + inset, S - inset * 2, ph - inset); }
+    x.strokeStyle = "rgba(0,0,0,.18)"; x.lineWidth = 1.2;
+    x.strokeRect(bx + inset, by + inset, S - inset * 2, ph - inset);
+    if (cap){
+      x.fillStyle = capInk; x.textAlign = "center"; x.font = "600 " + Math.round(S * 0.112) + "px " + FD;
+      const label = it.l.n + ". " + it.l.name; let txt = label;
+      while (x.measureText(txt).width > S - 16 && txt.length > 6) txt = txt.slice(0, -2);
+      if (txt !== label) txt = txt.slice(0, -1) + "…";
+      x.fillText(txt, 0, by + ph + cap * 0.7);
+    } else {
+      const f = Math.max(13, Math.round(S * 0.17)); x.font = "700 " + f + "px " + FS;
+      const tw = x.measureText(String(it.l.n)).width + 12;
+      x.fillStyle = "rgba(0,0,0,.62)"; x.fillRect(bx + inset, by + ph - f - 8, tw, f + 7);
+      x.fillStyle = "#fff"; x.textAlign = "left"; x.fillText(String(it.l.n), bx + inset + 6, by + ph - 6);
+    }
+    x.restore();
+  }
+  /* attested postmark overlapping the lower-right of the wreath */
+  drawAttestedPostmark(x, W - 218, 1478, 108, C);
+  /* ---- stats + footer ---- */
+  const dists = new Set(LOCATIONS.filter(l => state.visited[l.n]).map(l => l.district)).size;
+  const totalD = new Set(LOCATIONS.map(l => l.district)).size;
+  const regs = new Set(LOCATIONS.filter(l => state.visited[l.n]).map(l => l.region)).size;
+  x.textAlign = "center";
+  [[100 - c, "to go"], [dists + "/" + totalD, "districts"], [regs + "/5", "regions"]].forEach(([v, lab], i) => {
+    const sx = W / 2 + (i - 1) * 300;
+    x.fillStyle = C.ink; x.font = "600 56px " + FD; x.fillText(String(v), sx, 1738);
+    x.fillStyle = C.ink2; x.font = "400 24px " + FS; x.fillText(lab.toUpperCase(), sx, 1774);
+  });
+  if (capped > 0){
+    x.fillStyle = C.ink2; x.font = "italic 400 25px " + FD;
+    x.fillText("+" + capped + " more stamps in the passport", cx, 1816);
+  }
+  x.fillStyle = C.ink; x.font = "700 30px " + FD; x.fillText("STAMPQUEST", cx, 1852);
+  x.fillStyle = C.ink2; x.font = "400 20px " + FS;
+  x.fillText((location.origin + location.pathname).replace(/^https?:\/\//, ""), cx, 1880);
+  return cv;
+}
+async function drawMapStoryAuto(withPhotos, useThread){
+  const photos = withPhotos ? (await recentPhotos(200)).filter(p => byN[p.n]) : [];
+  return drawMapPostcard(photos, useThread);
+}
 async function drawShareCard(withPhotos){
   const W=1080,H=1350,cv=document.createElement("canvas");cv.width=W;cv.height=H;
   const x=cv.getContext("2d"), C=shareColors();
@@ -2055,7 +2317,7 @@ function openShareCard(){
 $("btnShare").onclick = async () => {
   try { await document.fonts.ready; } catch(e){}
   const withPhotos = $("sharePhotos").checked;
-  const cv = shareFmt === "story" ? await drawStoryCard(withPhotos) : await drawShareCard(withPhotos);
+  const cv = shareFmt === "map" ? await drawMapStoryAuto(withPhotos, !$("shareThreads") || $("shareThreads").checked) : shareFmt === "story" ? await drawStoryCard(withPhotos) : await drawShareCard(withPhotos);
   // preview
   const prev = document.getElementById("sharePreview");
   if (prev){
@@ -2068,7 +2330,7 @@ $("btnShare").onclick = async () => {
     prev.style.display = "block";
   }
   const blob = await new Promise(r => cv.toBlob(r,"image/png"));
-  const fname = shareFmt === "story" ? "stampquest-story.png" : "stampquest-journey.png";
+  const fname = shareFmt === "map" ? "stampquest-map-postcard.png" : shareFmt === "story" ? "stampquest-story.png" : "stampquest-journey.png";
   const file = new File([blob], fname, {type:"image/png"});
   const url = location.origin + location.pathname;
   if (navigator.canShare && navigator.canShare({ files:[file] })){
