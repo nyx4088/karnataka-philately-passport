@@ -1429,22 +1429,40 @@ function renderSOTD(){
     try { localStorage.setItem("sotd_dismissed", todayYMD()); } catch(e){}
   };
 }
+let recentPhotoURLs = [], recentRenderSeq = 0;
 function renderRecent(){
   const strip = $("recentStrip"), scroll = $("recentScroll");
   if (!strip || !scroll) return;
+  const seq = ++recentRenderSeq;
+  recentPhotoURLs.forEach(u => { try { URL.revokeObjectURL(u); } catch(e){} });
+  recentPhotoURLs = [];
   const vis = LOCATIONS.filter(l => state.visited[l.n])
     .sort((a,b) => String(state.visited[b.n]).localeCompare(String(state.visited[a.n])))
-    .slice(0, 6);
+    .slice(0, 8);
   if (!vis.length){ strip.style.display = "none"; return; }
   strip.style.display = "block";
-  scroll.innerHTML = vis.map(l => {
-    const photo = (state.photos && state.photos[l.n]) ? '<img src="' + state.photos[l.n] + '" alt="">' : "✉";
-    return '<div class="recent-item" data-n="' + l.n + '"><div class="recent-ring"><div>' + photo + '</div></div>' +
-      '<div class="recent-name">' + esc(dispName(l).split(" ")[0]) + '</div></div>';
-  }).join("");
+  const fmt = (v, year) => { const d = parseYMD(v);
+    return (d && !isNaN(d)) ? d.toLocaleDateString(state.lang === "kn" ? "kn-IN" : "en-IN",
+      year ? { day:"numeric", month:"short", year:"numeric" } : { day:"numeric", month:"short" }) : ""; };
+  scroll.innerHTML = vis.map(l =>
+    '<button type="button" class="recent-item rs" data-n="' + l.n + '" style="--dc:' + (l.district_color || "#A8894A") + '"' +
+      ' aria-label="' + esc(t("recent.open_aria", { name: dispName(l), date: fmt(state.visited[l.n], true) })) + '">' +
+      '<span class="rs-ph" data-rph="' + l.n + '"><span class="rs-no">' + l.n + '</span></span>' +
+      '<span class="rs-cap"><b>' + esc(dispName(l)) + '</b><small>' + esc(fmt(state.visited[l.n])) + '</small></span></button>'
+  ).join("");
   scroll.querySelectorAll(".recent-item").forEach(el => {
     el.onclick = () => { openLocation(+el.dataset.n); buzz(8); };
   });
+  /* real stamp photos (kept on this device) replace the number */
+  vis.forEach(l => { photoGet(l.n).then(rec => {
+    const blob = rec && (rec.thumb || rec.full);
+    if (!blob) return;
+    const u = URL.createObjectURL(blob);
+    const box = (seq === recentRenderSeq) ? scroll.querySelector('[data-rph="' + l.n + '"]') : null;
+    if (!box){ try { URL.revokeObjectURL(u); } catch(e){} return; }
+    recentPhotoURLs.push(u);
+    box.style.backgroundImage = 'url("' + u + '")'; box.classList.add("has");
+  }).catch(()=>{}); });
 }
 
 /* ================= Quest Wrapped (monthly recap) ================= */
@@ -2503,6 +2521,7 @@ function applyLang(){
   if (typeof renderDistricts === "function") renderDistricts();
   if (typeof renderRivals === "function" && rivalProfile) renderRivals();
   if (typeof renderPhotoMeter === "function") renderPhotoMeter();
+  if (typeof renderRecent === "function") renderRecent();
   if (typeof refreshTermBanner === "function") refreshTermBanner();
 }
 function dispName(l){ return (state.lang === "kn" && l.kn_name) ? l.kn_name : l.name; }
