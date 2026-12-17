@@ -127,8 +127,8 @@ function applyTheme(){ document.documentElement.dataset.theme = state.theme;
 const map = L.map("map", { zoomControl:false, attributionControl:true, zoomSnap:0.1, zoomDelta:0.5, bounceAtZoomLimits:false }).setView([15.0, 76.6], 7);
 /* Explore chrome: the header stack auto-hides while the user works the map; a tap (or the pill) brings it back */
 const exploreViewEl = document.getElementById("view-explore");
-function showChrome(){ if (exploreViewEl) exploreViewEl.classList.remove("chrome-hidden"); }
-function hideChrome(){ if (exploreViewEl) exploreViewEl.classList.add("chrome-hidden"); }
+function showChrome(){ if (exploreViewEl) exploreViewEl.classList.remove("chrome-hidden"); if (window.__onChromeToggle) window.__onChromeToggle(); }
+function hideChrome(){ if (exploreViewEl) exploreViewEl.classList.add("chrome-hidden"); if (window.__onChromeToggle) window.__onChromeToggle(); }
 let chromeGesture = false;
 const mapEl = map.getContainer();
 mapEl.addEventListener("pointerdown", () => { chromeGesture = true; }, { passive: true });
@@ -240,31 +240,83 @@ Promise.all([
   /* (fog label removed per #4e; tap-on-fog toast stays) */
   /* map limits + fit */
   map.options.maxBoundsViscosity = 0.35; // rubber-band: allow overshoot, snap back on release
-  map.setMaxBounds(bounds.pad(0.12));
-  /* fitKarnataka(force): recompute the minimum zoom (the whole-state view) and, only when asked or when the
-     person is already looking at the whole state, move the map there. It used to ALWAYS refit, so closing a
-     location sheet, rotating the phone or opening the keyboard threw away the zoomed-in view. */
-  let fitDone = false;
-  window.fitKarnataka = function(force){
-    const headerH = (document.querySelector(".hcard")?.offsetHeight || 112) + 16;
-    const navH = (document.getElementById("nav")?.offsetHeight || 64) + 16;
+  /* Wide enough that Leaflet's maxBounds centre-clamp never overrides the centred
+     overview below (with the old tight pad the clamp forced the state to the raw
+     screen centre, lopsided against the header card and button rail). */
+  map.setMaxBounds(bounds.pad(0.65));
+  /* Centred overview fit: the whole Karnataka border centred in the available area
+     (below the header card when showing, full height when rolled up, left of the
+     button rail, above the legend/credit line and nav) with even padding on every
+     side, so no border touches or clips at any edge. fitKarnataka(force) moves the
+     map there only when asked or when the person is already at the overview, so
+     closing a sheet, rotating or opening the keyboard never throws away a
+     zoomed-in view. */
+  let fitDone = false, overviewZoom = null, overviewCenter = null, chromeRefitPending = false;
+  function availRect(){
+    const hidden = !!(exploreViewEl && exploreViewEl.classList.contains("chrome-hidden"));
+    /* layout height, not getBoundingClientRect: the roll-up transform would
+       otherwise report the header mid-flight when re-centring on show */
+    const topbar = document.querySelector(".topbar");
+    const nav = document.getElementById("nav");
+    const rail = document.querySelector(".mapctl.rail");
     const sheetEl = document.getElementById("sheet");
-    const sheetH = sheetEl && sheetEl.classList.contains("open") ? sheetEl.offsetHeight : 0;
-    const atOverview = !fitDone || map.getZoom() <= map.getMinZoom() + 0.05;
+    let bottom = nav ? nav.getBoundingClientRect().top - 28 : window.innerHeight - 92;
+    if (sheetEl && sheetEl.classList.contains("open"))
+      bottom = Math.min(bottom, sheetEl.getBoundingClientRect().top - 12);
+    return {
+      left: 0,
+      top: hidden ? 8 : (topbar ? topbar.offsetHeight : 112),
+      right: rail ? rail.getBoundingClientRect().left : window.innerWidth - 52,
+      bottom
+    };
+  }
+  function centredFit(){
+    const a = availRect(), PAD = 24;
+    const aw = Math.max(80, a.right - a.left - 2 * PAD);
+    const ah = Math.max(80, a.bottom - a.top - 2 * PAD);
+    const nw = map.project(bounds.getNorthWest(), 0), se = map.project(bounds.getSouthEast(), 0);
+    const bw = Math.abs(se.x - nw.x), bh = Math.abs(se.y - nw.y);
+    /* zoomSnap is 0.1: snap down so the border never exceeds the padded area */
+    const zoom = Math.floor(Math.log2(Math.min(aw / bw, ah / bh)) * 10) / 10;
+    const bc = map.project(bounds.getCenter(), zoom);
+    const dx = (a.left + a.right) / 2 - window.innerWidth / 2;
+    const dy = (a.top + a.bottom) / 2 - window.innerHeight / 2;
+    return { zoom, center: map.unproject(L.point(bc.x - dx, bc.y - dy), zoom) };
+  }
+  window.fitKarnataka = function(force){
+    const f = centredFit();
+    const atOverview = !fitDone || (overviewZoom != null && map.getZoom() <= overviewZoom + 0.05);
     if (force === true || atOverview){
-      // rail is 40px wide at right:8px = 48px; use 72px to clear it with margin
-      map.fitBounds(bounds, {
-        paddingTopLeft: L.point(12, headerH),
-        paddingBottomRight: L.point(72, navH + sheetH),
-        animate: false
-      });
-      fitDone = true;
-      map.setMinZoom(map.getZoom());
-    } else {
+      /* Drop the zoom floor first: setMinZoom above the current zoom makes Leaflet
+         animated-zoom around the old centre and swallow the setView centre, and a
+         floor above f.zoom would clamp the fit zoom itself. */
+      map.setMinZoom(0);
+      map.setView(f.center, f.zoom, { animate: false });
+      map.setMinZoom(f.zoom);
+      overviewZoom = f.zoom; overviewCenter = f.center; fitDone = true;
+    } else if (f.zoom <= map.getZoom()){
       /* keep the current view; only refresh how far out the person may zoom */
-      try { map.setMinZoom(map.getBoundsZoom(bounds, false, L.point(84, headerH + navH))); } catch(e){}
+      map.setMinZoom(f.zoom);
     }
   };
+  /* Header rolled up/down: re-centre only from the overview, never yank a
+     zoomed-in or panned-away view, and never refit mid drag/pinch (the hide is
+     gesture-triggered, so defer to moveend and re-check then). */
+  function maybeRefitOverview(){
+    if (!fitDone || overviewZoom == null || overviewCenter == null) return;
+    if (map.getZoom() > overviewZoom + 0.05){ window.fitKarnataka(); return; } // zoomed in: refresh zoom-out floor only
+    const p1 = map.latLngToContainerPoint(overviewCenter);
+    const p2 = map.latLngToContainerPoint(map.getCenter());
+    if (Math.hypot(p1.x - p2.x, p1.y - p2.y) > 48) return;
+    window.fitKarnataka(true);
+  }
+  window.__onChromeToggle = function(){
+    if (chromeGesture){ chromeRefitPending = true; return; }
+    maybeRefitOverview();
+  };
+  map.on("moveend", () => {
+    if (chromeRefitPending){ chromeRefitPending = false; setTimeout(maybeRefitOverview, 0); }
+  });
   fitKarnataka(true);
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let rsT;
@@ -276,9 +328,7 @@ Promise.all([
     if (bounds.contains(c)) return;
     const atMin = map.getZoom() <= map.getMinZoom() + 0.05;
     if (atMin){
-      const target = bounds.getCenter(), z = map.getMinZoom();
-      if (reducedMotion) map.setView(target, z, { animate:false });
-      else map.flyTo(target, z, { duration:0.3 });
+      window.fitKarnataka(true); // back to the centred overview, not the raw bounds centre
     } else {
       const target = map.getCenter();
       // clamp to bounds
