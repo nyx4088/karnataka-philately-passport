@@ -127,37 +127,14 @@ function applyTheme(){ document.documentElement.dataset.theme = state.theme;
 const map = L.map("map", { zoomControl:false, attributionControl:true, zoomSnap:0.1, zoomDelta:0.5, bounceAtZoomLimits:false }).setView([15.0, 76.6], 7);
 /* Explore chrome: the header stack auto-hides while the user works the map; a tap (or the pill) brings it back */
 const exploreViewEl = document.getElementById("view-explore");
-let chromeGesture = false, chromeFitPending = false;
-function chromeIsHidden(){ return !!(exploreViewEl && exploreViewEl.classList.contains("chrome-hidden")); }
-function showChrome(){
-  if (!exploreViewEl) return;
-  const wasHidden = chromeIsHidden();
-  exploreViewEl.classList.remove("chrome-hidden");
-  chromeGesture = false; chromeFitPending = false;
-  /* Returning from the full-screen fit: restore the under-header overview fit. */
-  if (wasHidden && window.fitKarnataka) window.fitKarnataka();
-}
-function hideChrome(){
-  if (!exploreViewEl) return;
-  const wasHidden = chromeIsHidden();
-  exploreViewEl.classList.add("chrome-hidden");
-  if (!wasHidden && window.fitFull){
-    /* Never refit mid-drag/pinch: defer the full-screen fit to gesture end. */
-    if (chromeGesture) chromeFitPending = true;
-    else window.fitFull();
-  }
-}
+function showChrome(){ if (exploreViewEl) exploreViewEl.classList.remove("chrome-hidden"); }
+function hideChrome(){ if (exploreViewEl) exploreViewEl.classList.add("chrome-hidden"); }
+let chromeGesture = false;
 const mapEl = map.getContainer();
 mapEl.addEventListener("pointerdown", () => { chromeGesture = true; }, { passive: true });
 mapEl.addEventListener("wheel", () => { chromeGesture = true; }, { passive: true });
 map.on("dragstart zoomstart", () => { if (chromeGesture) hideChrome(); });
-map.on("moveend", () => {
-  chromeGesture = false;
-  if (chromeFitPending){
-    chromeFitPending = false;
-    if (chromeIsHidden() && window.fitFull) window.fitFull();
-  }
-});
+map.on("moveend", () => { chromeGesture = false; });
 /* Legend sits on the OpenStreetMap credit line: flush left, same height/baseline,
    positioned from the credit element's own bounding box. */
 function positionMapLegend(){
@@ -263,56 +240,26 @@ Promise.all([
   /* (fog label removed per #4e; tap-on-fog toast stays) */
   /* map limits + fit */
   map.options.maxBoundsViscosity = 0.35; // rubber-band: allow overshoot, snap back on release
-  /* Generous maxBounds: a tight pad fights fitBounds padding (the view is taller
-     than the padded bounds on phones, so Leaflet shifts the fit off-centre and
-     the border slips under the header/rail). Drag-end snap-back still applies. */
-  map.setMaxBounds(bounds.pad(1));
+  map.setMaxBounds(bounds.pad(0.12));
   /* fitKarnataka(force): recompute the minimum zoom (the whole-state view) and, only when asked or when the
      person is already looking at the whole state, move the map there. It used to ALWAYS refit, so closing a
      location sheet, rotating the phone or opening the keyboard threw away the zoomed-in view. */
-  let fitDone = false, headerZoom = null, fullZoom = null, fitting = false;
-  const navPad = () => (document.getElementById("nav")?.offsetHeight || 64) + 8;
-  const atOverview = () => !fitDone || map.getZoom() <= Math.max(headerZoom || 0, fullZoom || 0) + 0.05;
-  /* Exact fit: zoomSnap rounding can overshoot the padding (border under the
-     header/rail at small heights), so fit at the precise zoom, then restore. */
-  const fitExact = (padTL, padBR) => {
-    const snap = map.options.zoomSnap;
-    map.options.zoomSnap = 0;
-    map.setMinZoom(0); /* getBoundsZoom clamps to minZoom; the caller sets the real floor after */
-    map.fitBounds(bounds, { paddingTopLeft: padTL, paddingBottomRight: padBR, animate: false });
-    map.options.zoomSnap = snap;
-  };
-  /* Full-screen fit for the chrome-hidden state: border from near the top edge
-     to just above the nav bar, right side clear of the button rail. */
-  window.fitFull = function(force){
-    const navH = navPad();
-    if (!(force === true || atOverview())){
-      /* floor stays at the header-fit zoom so a zoom-out past the full fit is
-         possible and the zoomend handler can snap back to it */
-      if (headerZoom !== null) map.setMinZoom(headerZoom);
-      return;
-    }
-    fitting = true;
-    fitExact(L.point(12, 12), L.point(56, navH));
-    fitDone = true;
-    fullZoom = map.getZoom();
-    map.setMinZoom(headerZoom !== null ? headerZoom : fullZoom - 0.5);
-    fitting = false;
-  };
+  let fitDone = false;
   window.fitKarnataka = function(force){
-    if (chromeIsHidden()){ window.fitFull(force); return; }
     const headerH = (document.querySelector(".hcard")?.offsetHeight || 112) + 16;
     const navH = (document.getElementById("nav")?.offsetHeight || 64) + 16;
     const sheetEl = document.getElementById("sheet");
     const sheetH = sheetEl && sheetEl.classList.contains("open") ? sheetEl.offsetHeight : 0;
-    if (force === true || atOverview()){
+    const atOverview = !fitDone || map.getZoom() <= map.getMinZoom() + 0.05;
+    if (force === true || atOverview){
       // rail is 40px wide at right:8px = 48px; use 72px to clear it with margin
-      fitting = true;
-      fitExact(L.point(12, headerH), L.point(72, navH + sheetH));
+      map.fitBounds(bounds, {
+        paddingTopLeft: L.point(12, headerH),
+        paddingBottomRight: L.point(72, navH + sheetH),
+        animate: false
+      });
       fitDone = true;
-      headerZoom = map.getZoom();
-      map.setMinZoom(headerZoom);
-      fitting = false;
+      map.setMinZoom(map.getZoom());
     } else {
       /* keep the current view; only refresh how far out the person may zoom */
       try { map.setMinZoom(map.getBoundsZoom(bounds, false, L.point(84, headerH + navH))); } catch(e){}
@@ -344,11 +291,7 @@ Promise.all([
     }
   });
   map.on("zoomend", () => {
-    if (fitting) return;
-    if (chromeIsHidden()){
-      /* Zoomed out to (or past) the full-screen fit: snap back to it. */
-      if (fullZoom !== null && map.getZoom() <= fullZoom + 0.05) window.fitFull();
-    } else if (map.getZoom() < map.getMinZoom()) map.setZoom(map.getMinZoom());
+    if (map.getZoom() < map.getMinZoom()) map.setZoom(map.getMinZoom());
   });
   /* drifting cloud texture above fog, below markers */
   L.DomUtil.create("div", "fog-texture", map.getContainer());
