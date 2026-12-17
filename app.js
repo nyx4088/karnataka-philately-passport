@@ -2110,11 +2110,29 @@ async function drawMapPostcard(photosIn, useThread){
     for (let gx = cx - halfW; gx <= cx + halfW; gx += 26) for (let gy = CY - halfH; gy <= CY + halfH; gy += 26) if (x.isPointInPath(path, gx, gy)) keep.push([gx, gy]);
   }
   LOCATIONS.forEach(l => { if (state.visited[l.n]){ const [px, py] = P(l.lat, l.lng); keep.push([px, py]); } });
-  /* header keep-out: centre column only, so cards can sit beside the name */
-  for (let gx = 268; gx <= W - 268; gx += 26) for (let gy = 84; gy <= 462; gy += 26) keep.push([gx, gy]);
+  /* header keep-out rectangles: full-width top line, then centre column only,
+     so cards can sit beside the name and count without covering them */
+  const keepRects = [{ l: 84, r: W - 84, t: 72, b: 152 }, { l: 208, r: W - 208, t: 152, b: 480 }];
+  const pushOutRects = (it) => {
+    for (const R of keepRects){
+      const ox = (S / 2 + 14) - Math.abs(it.x - (R.l + R.r) / 2) + (R.r - R.l) / 2 - (S / 2 + 14);
+      const dxl = it.x - (R.l - S / 2 - 14), dxr = (R.r + S / 2 + 14) - it.x;
+      const dyt = it.y - (R.t - hh / 2 - 14), dyb = (R.b + hh / 2 + 14) - it.y;
+      if (dxl > 0 && dxr > 0 && dyt > 0 && dyb > 0){
+        const mn = Math.min(dxl, dxr, dyt, dyb);
+        if (mn === dyb) it.y = R.b + hh / 2 + 14;
+        else if (mn === dxl) it.x = R.l - S / 2 - 14;
+        else if (mn === dxr) it.x = R.r + S / 2 + 14;
+        else it.y = R.t - hh / 2 - 14;
+      }
+    }
+  };
+  /* postmark corner keep-out: cards never bury the attestation */
+  for (let gx = W - 340; gx <= W - 96; gx += 24) for (let gy = 1356; gy <= 1600; gy += 24)
+    if (Math.hypot(gx - (W - 218), gy - 1478) < 122) keep.push([gx, gy]);
   const freeArea = (AREA.r - AREA.l) * (AREA.b - AREA.t) - (2 * halfW) * (2 * halfH) * 0.78 - 544 * 378;
   let S = Math.floor(Math.sqrt(Math.max(freeArea, 1) / (1.72 * Math.max(N0, 1))));
-  S = Math.max(86, Math.min(252, S));
+  S = Math.max(86, Math.min(N0 <= 6 ? 252 : N0 <= 12 ? 218 : N0 <= 24 ? 192 : 252, S));
   const ph = Math.round(S * 0.78), cap = S >= 138 ? Math.round(S * 0.27) : 0, hh = ph + cap;
   const items = photos.map((p, i) => { const l = byN[p.n]; const [px, py] = P(l.lat, l.lng); return { p, l, px, py, i }; });
   items.forEach(it => { it.a = Math.atan2((it.py - CY) / Math.max(halfH, 1), (it.px - cx) / Math.max(halfW, 1)); });
@@ -2124,7 +2142,7 @@ async function drawMapPostcard(photosIn, useThread){
   for (let kk = 0; kk < nn; kk++){ let cst = 0; for (let i = 0; i < nn; i++) cst += angd(byA[i].a, -Math.PI + 2 * Math.PI * ((i + kk) % nn) / nn); if (cst < bestC){ bestC = cst; bestK = kk; } }
   byA.forEach((it, i) => { it.ea = -Math.PI + 2 * Math.PI * ((i + bestK) % nn) / nn; });
   items.forEach((it, i) => {
-    const vx = 0.45 * Math.cos(it.a) + 0.55 * Math.cos(it.ea), vy = 0.45 * Math.sin(it.a) + 0.55 * Math.sin(it.ea), vl = Math.hypot(vx, vy) || 1;
+    const vx = 0.28 * Math.cos(it.a) + 0.72 * Math.cos(it.ea), vy = 0.28 * Math.sin(it.a) + 0.72 * Math.sin(it.ea), vl = Math.hypot(vx, vy) || 1;
     const dx = vx / vl, dy = vy / vl;
     const tx = dx > 0 ? (AREA.r - S / 2 - cx) / dx : dx < 0 ? (AREA.l + S / 2 - cx) / dx : 1e9;
     const ty = dy > 0 ? (AREA.b - hh / 2 - CY) / dy : dy < 0 ? (AREA.t + hh / 2 - CY) / dy : 1e9;
@@ -2157,17 +2175,35 @@ async function drawMapPostcard(photosIn, useThread){
         }
       }
       it.x += bx; it.y += by;
+      pushOutRects(it);
       it.x = Math.max(AREA.l + S / 2, Math.min(AREA.r - S / 2, it.x));
       it.y = Math.max(AREA.t + hh / 2, Math.min(AREA.b - hh / 2, it.y));
     });
   }
+  /* hard final pass: header rectangles win over everything */
+  for (let iter = 0; iter < 60; iter++){
+    items.forEach(it => { pushOutRects(it); });
+    for (let a = 0; a < items.length; a++) for (let b = a + 1; b < items.length; b++){
+      const A = items[a], B = items[b];
+      const dx = B.x - A.x, dy = B.y - A.y, ox = 0.7 * S - Math.abs(dx), oy = 0.7 * hh - Math.abs(dy);
+      if (ox > 0 && oy > 0){
+        if (ox < oy){ const mv = ox / 2 + .1, sg = dx >= 0 ? 1 : -1; A.x -= sg * mv; B.x += sg * mv; }
+        else { const mv = oy / 2 + .1, sg = dy >= 0 ? 1 : -1; A.y -= sg * mv; B.y += sg * mv; }
+      }
+    }
+    items.forEach(it => {
+      it.x = Math.max(AREA.l + S / 2, Math.min(AREA.r - S / 2, it.x));
+      it.y = Math.max(AREA.t + hh / 2, Math.min(AREA.b - hh / 2, it.y));
+    });
+  }
+  items.forEach(it => { pushOutRects(it); });
   /* threads under the cards, each tied to its pin */
-  if (useThread && items.length && items.length <= 16){
+  if (useThread && items.length && items.length <= 24){
     x.lineCap = "round";
     items.forEach(it => {
       x.beginPath(); x.moveTo(it.x, it.y);
       x.quadraticCurveTo((it.x + it.px) / 2 + (it.y - it.py) * 0.08, (it.y + it.py) / 2 + 24, it.px, it.py);
-      x.strokeStyle = C.brand; x.lineWidth = S >= 150 ? 3 : 2; x.globalAlpha = .8; x.stroke(); x.globalAlpha = 1;
+      x.strokeStyle = C.brand; x.lineWidth = S >= 150 ? 3 : 2; x.globalAlpha = items.length > 10 ? .5 : .8; x.stroke(); x.globalAlpha = 1;
       x.beginPath(); x.arc(it.px, it.py, 15, 0, 7); x.strokeStyle = C.brand; x.lineWidth = 3; x.globalAlpha = .75; x.stroke(); x.globalAlpha = 1;
     });
   }

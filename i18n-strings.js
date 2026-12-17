@@ -113,7 +113,7 @@ en: {
 "passport.fmt_post": "Post · 4:5",
 "passport.fmt_story": "Story · 9:16",
 "passport.fmt_map": "Map · 9:16",
-"passport.threads": "Thread lines on Map card (up to 16 photos)",
+"passport.threads": "Thread lines on Map card (up to 24 photos)",
 "passport.include_photos": "Include my stamp photos",
 "passport.share_journey": "Share my journey",
 "passport.export": "Export backup",
