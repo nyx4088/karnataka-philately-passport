@@ -2346,19 +2346,22 @@ async function drawMapPostcard(cardsIn, useThread){
   const dists = new Set(LOCATIONS.filter(l => state.visited[l.n]).map(l => l.district)).size;
   const totalD = new Set(LOCATIONS.map(l => l.district)).size;
   const regs = new Set(LOCATIONS.filter(l => state.visited[l.n]).map(l => l.region)).size;
+  /* footer block sits fully inside the perforated border (inner edge y=1864,
+     outer y=1886): stats, optional capped note, brand, then the site link
+     with clear margin above the border */
   x.textAlign = "center";
   [[100 - c, "to go"], [dists + "/" + totalD, "districts"], [regs + "/5", "regions"]].forEach(([v, lab], i) => {
     const sx = W / 2 + (i - 1) * 300;
-    x.fillStyle = C.ink; x.font = "600 56px " + FD; x.fillText(String(v), sx, 1788);
-    x.fillStyle = C.ink2; x.font = "400 24px " + FS; x.fillText(lab.toUpperCase(), sx, 1822);
+    x.fillStyle = C.ink; x.font = "600 50px " + FD; x.fillText(String(v), sx, 1754);
+    x.fillStyle = C.ink2; x.font = "400 22px " + FS; x.fillText(lab.toUpperCase(), sx, 1782);
   });
   if (capped > 0){
-    x.fillStyle = C.ink2; x.font = "italic 400 25px " + FD;
-    x.fillText("+" + capped + " more stamps in the passport", cx, 1852);
+    x.fillStyle = C.ink2; x.font = "italic 400 23px " + FD;
+    x.fillText("+" + capped + " more stamps in the passport", cx, 1808);
   }
-  x.fillStyle = C.ink; x.font = "700 30px " + FD; x.fillText("STAMPQUEST", cx, 1868);
-  x.fillStyle = C.ink2; x.font = "400 20px " + FS;
-  x.fillText((location.origin + location.pathname).replace(/^https?:\/\//, ""), cx, 1894);
+  x.fillStyle = C.ink; x.font = "700 28px " + FD; x.fillText("STAMPQUEST", cx, 1830);
+  x.fillStyle = C.ink2; x.font = "400 19px " + FS;
+  x.fillText((location.origin + location.pathname).replace(/^https?:\/\//, ""), cx, 1854);
   return cv;
 }
 async function drawMapStoryAuto(withPhotos, useThread){
@@ -2446,9 +2449,43 @@ async function drawShareCard(withPhotos){
   return cv;
 }
 let shareFmt = "post";
+/* Preview and export must always match the selected format. Every format
+   switch and every threads/photos toggle re-renders the preview; a sequence
+   token drops stale async renders so rapid switching settles on the last
+   selection, never on whichever render happened to finish last. */
+let shareRenderSeq = 0;
+async function renderSharePreview(){
+  const seq = ++shareRenderSeq;
+  const fmt = shareFmt;
+  const withPhotos = $("sharePhotos").checked;
+  const threads = !$("shareThreads") || $("shareThreads").checked;
+  try { await document.fonts.ready; } catch(e){}
+  const cv = fmt === "map" ? await drawMapStoryAuto(withPhotos, threads)
+    : fmt === "story" ? await drawStoryCard(withPhotos)
+    : await drawShareCard(withPhotos);
+  if (seq !== shareRenderSeq) return null; /* superseded by a newer switch */
+  const prev = document.getElementById("sharePreview");
+  if (prev){
+    prev.innerHTML = "";
+    const img = document.createElement("img");
+    img.src = cv.toDataURL("image/png");
+    img.alt = "Share card preview";
+    img.dataset.format = fmt;
+    img.style.cssText = "max-width:100%;border-radius:12px;border:1px solid var(--border-subtle)";
+    prev.dataset.format = fmt;
+    prev.appendChild(img);
+    prev.style.display = "block";
+  }
+  return { cv, fmt };
+}
 document.querySelectorAll("#shareFmt .seg").forEach(b => b.onclick = () => {
   shareFmt = b.dataset.fmt;
   document.querySelectorAll("#shareFmt .seg").forEach(x => x.classList.toggle("on", x === b));
+  renderSharePreview();
+});
+["shareThreads", "sharePhotos"].forEach(id => {
+  const el = $(id);
+  if (el) el.addEventListener("change", () => renderSharePreview());
 });
 function openShareCard(){
   /* the Share buttons on the milestone and recap screens call this: go to Settings (Share & backup lives there) and build the card */
@@ -2456,22 +2493,13 @@ function openShareCard(){
   setTimeout(() => { const b = $("btnShare"); if (b){ try { b.scrollIntoView({ block:"center" }); } catch(e){} b.click(); } }, 120);
 }
 $("btnShare").onclick = async () => {
-  try { await document.fonts.ready; } catch(e){}
-  const withPhotos = $("sharePhotos").checked;
-  const cv = shareFmt === "map" ? await drawMapStoryAuto(withPhotos, !$("shareThreads") || $("shareThreads").checked) : shareFmt === "story" ? await drawStoryCard(withPhotos) : await drawShareCard(withPhotos);
-  // preview
-  const prev = document.getElementById("sharePreview");
-  if (prev){
-    prev.innerHTML = "";
-    const img = document.createElement("img");
-    img.src = cv.toDataURL("image/png");
-    img.alt = "Share card preview";
-    img.style.cssText = "max-width:100%;border-radius:12px;border:1px solid var(--border-subtle)";
-    prev.appendChild(img);
-    prev.style.display = "block";
-  }
+  /* render fresh through the same path as the preview, so the exported file
+     is exactly what the preview shows for the currently selected format */
+  let rendered = null;
+  while (!rendered) rendered = await renderSharePreview();
+  const { cv, fmt } = rendered;
   const blob = await new Promise(r => cv.toBlob(r,"image/png"));
-  const fname = shareFmt === "map" ? "stampquest-map-postcard.png" : shareFmt === "story" ? "stampquest-story.png" : "stampquest-journey.png";
+  const fname = fmt === "map" ? "stampquest-map-postcard.png" : fmt === "story" ? "stampquest-story.png" : "stampquest-journey.png";
   const file = new File([blob], fname, {type:"image/png"});
   const url = location.origin + location.pathname;
   if (navigator.canShare && navigator.canShare({ files:[file] })){
