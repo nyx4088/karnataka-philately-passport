@@ -2527,7 +2527,7 @@ $("langToggle").addEventListener("change", e => {
 $("sharePhotosToggle").addEventListener("change", e => {
   state.sharePhotos = e.target.checked; save();
   if (state.sharePhotos){ rivalSync(); toast(t("toast.share_on")); }
-  else { rivalEnsureUser().then(ok => { if (ok) rivalRemovePhotos(); }); toast(t("toast.share_off")); } /* account may not be loaded yet after a reload */
+  else { rivalQueuePhotoDelete(); toast(t("toast.share_off")); } /* deletes shared copies; queued + retried if offline */
 });
 function applyLang(){
   const kn = state.lang === "kn";
@@ -2779,7 +2779,8 @@ async function rivalLeave(){
   const uid = rivalUser.id;
   try {
     if (sb){
-      try { await rivalRemovePhotos(); } catch(e){ console.warn("leave: photos", e.message); }
+      const photosGone = await rivalRemovePhotos().catch(() => false);
+      if (!photosGone){ if (btn) btn.disabled = false; toast(t("toast.del_fail")); return; } /* do not orphan shared photos by deleting the profile first */
       /* supabase-js returns {error} instead of throwing; the old code ignored it and said "You left" while the profile stayed public */
       let delErr = null;
       try { const r = await sb.from("profiles").delete().eq("id", uid); delErr = r && r.error; } catch(e){ delErr = e; }
@@ -2798,6 +2799,7 @@ async function rivalLeave(){
     localStorage.removeItem("sq_rivals_synced_sig");
     localStorage.removeItem("sq_photo_cleanup");
     localStorage.removeItem("sq_shared_photos");
+    localStorage.removeItem("sq_photo_delete_pending");
     localStorage.removeItem("sq_rivals_ever_joined");
     localStorage.removeItem("sq_rivals_dropped");
   } catch(_){}
@@ -2927,16 +2929,16 @@ async function rivalSharePhotos(){
   }
   try { localStorage.setItem("sq_shared_photos", JSON.stringify(shared)); } catch(e){}
 }
-window.addEventListener("online", () => { rivalSync(); });
+window.addEventListener("online", () => { rivalSync(); rivalRetryPhotoDelete(); });
 /* installed PWAs often resume without a reload, which is the same "app open"
    moment for unsynced stamps: push them when the app comes back to front.
    Share-on users also sync so a photo taken offline still goes up. */
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && navigator.onLine && (rivalSyncDirty() || (state.sharePhotos && rivalsJoined() && rivalsUploaded()))) rivalSync();
+  if (!document.hidden && navigator.onLine){ rivalRetryPhotoDelete(); if (rivalSyncDirty() || (state.sharePhotos && rivalsJoined() && rivalsUploaded())) rivalSync(); }
 });
 // delete shared photo copies from Supabase storage; ns omitted = all
 async function rivalRemovePhotos(ns){
-  if (!sbReady() || !rivalUser) return;
+  if (!sbReady() || !rivalUser) return false;
   try {
     let targets = ns;
     if (!targets){
@@ -2944,7 +2946,7 @@ async function rivalRemovePhotos(ns){
       if (error) throw error;
       targets = (files || []).map(f => parseInt(f.name)).filter(n => !isNaN(n));
     }
-    if (!targets.length) return;
+    if (!targets.length) return true;
     const paths = targets.map(n => rivalUser.id + "/" + n + ".jpg");
     const { error } = await sb.storage.from("quest-photos").remove(paths);
     if (error) throw error;
@@ -2952,9 +2954,27 @@ async function rivalRemovePhotos(ns){
     try { shared = JSON.parse(localStorage.getItem("sq_shared_photos") || "{}"); } catch(e){}
     targets.forEach(n => delete shared[n]);
     localStorage.setItem("sq_shared_photos", JSON.stringify(shared));
+    return true;
   } catch(e){
     toast(t("toast.del_fail"));
+    return false;
   }
+}
+/* Toggle-off deletion must not silently fail offline: remember the intent and
+   retry on reconnect/foreground/open until the shared copies are gone, so the
+   privacy note ("turning it off deletes the shared copies") stays true. */
+async function rivalQueuePhotoDelete(){
+  try { localStorage.setItem("sq_photo_delete_pending", "1"); } catch(e){}
+  if (!rivalsJoined()){ try { localStorage.removeItem("sq_photo_delete_pending"); } catch(e){} return; } /* never joined: nothing was ever uploaded */
+  if (!navigator.onLine) return;
+  const ok = await rivalEnsureUser().catch(() => false);
+  if (!ok) return; /* session not restored yet: pending flag retries on next trigger */
+  if (await rivalRemovePhotos()){ try { localStorage.removeItem("sq_photo_delete_pending"); } catch(e){} }
+}
+function rivalRetryPhotoDelete(){
+  try {
+    if (!state.sharePhotos && localStorage.getItem("sq_photo_delete_pending")) rivalQueuePhotoDelete();
+  } catch(e){}
 }
 /* ================= Rivals lifecycle rules (preview only, NOT shipped) =================
    Rule 1, weekly inactivity: a Rivals member with no stamp collected in a rolling
@@ -3585,7 +3605,7 @@ try { checkCompletion().catch(()=>{}); } catch(e){ console.warn("checkCompletion
    until they also tap "Upload my progress". See rivalJoin()/rivalUpload().
    The one exception: users who already joined AND uploaded get their unsynced
    stamps pushed automatically on open, so offline marks never wait for a tap. */
-try { if (navigator.onLine && (rivalSyncDirty() || (state.sharePhotos && rivalsJoined() && rivalsUploaded()))) rivalSync(); } catch(e){}
+try { if (navigator.onLine){ rivalRetryPhotoDelete(); if (rivalSyncDirty() || (state.sharePhotos && rivalsJoined() && rivalsUploaded())) rivalSync(); } } catch(e){}
 splashSet(0.5);
 initSplash(); /* splash gates the first-run tutorial + deep link until it exits */
 /* Lenis smooth scroll: desktop fine-pointer only; phones keep native touch scrolling */
