@@ -449,6 +449,12 @@ $("sheetClose").onclick = closeSheet;
     const i = snaps.indexOf(sheet.dataset.snap); setSnap(snaps[(i+1)%3]); } });
 })();
 
+/* stamp reference thumbnails: WebP first (32% smaller), JPG fallback for old browsers */
+function stampThumb(file, alt){
+  const webp = file.replace(/\.jpe?g$/i, ".webp");
+  return '<picture><source srcset="assets/stamps/'+esc(webp)+'" type="image/webp">' +
+    '<img class="stamp-thumb" src="assets/stamps/'+esc(file)+'" alt="'+esc(alt)+'" loading="lazy" decoding="async" width="56"></picture>';
+}
 function openLocation(n, opts){
   opts = opts || {};
   const l = byN[n]; if (!l) return;
@@ -485,8 +491,8 @@ function renderSheetBody(l){
   const old = sheet.querySelector(".stamp-pop"); if (old) old.remove();
   let ppc = "";
   if (l.ppc) ppc = '<div class="kv"><span class="k">CANCELLATION</span><span class="v">'+esc(l.ppc.motif)+'<span class="sub">Introduced '+esc(l.ppc.introduced)+'</span></span></div>';
-  const bestStamp = l.bestStamp ? '<div class="kv"><span class="k">'+esc(t("sheet.best_stamp"))+'</span>'+(l.stampImg ? '<img class="stamp-thumb" src="assets/stamps/'+esc(l.stampImg)+'" alt="'+esc(l.bestStamp)+'" loading="lazy">' : '')+'<span class="v">'+esc(l.bestStamp)+'<span class="sub">'+esc(t("sheet.best_stamp_sub"))+'</span></span></div>' : '';
-  const communityStamp = l.communityStamp ? '<div class="kv community"><span class="k">'+esc(t("sheet.community_stamp"))+'</span>'+(l.communityStampImg ? '<img class="stamp-thumb" src="assets/stamps/'+esc(l.communityStampImg)+'" alt="'+esc(l.communityStamp)+'" loading="lazy">' : '')+'<span class="v">'+esc(l.communityStamp)+'</span></div>' : '';
+  const bestStamp = l.bestStamp ? '<div class="kv"><span class="k">'+esc(t("sheet.best_stamp"))+'</span>'+(l.stampImg ? stampThumb(l.stampImg, l.bestStamp) : '')+'<span class="v">'+esc(l.bestStamp)+'<span class="sub">'+esc(t("sheet.best_stamp_sub"))+'</span></span></div>' : '';
+  const communityStamp = l.communityStamp ? '<div class="kv community"><span class="k">'+esc(t("sheet.community_stamp"))+'</span>'+(l.communityStampImg ? stampThumb(l.communityStampImg, l.communityStamp) : '')+'<span class="v">'+esc(l.communityStamp)+'</span></div>' : '';
   const office = (l.office_type && t("officetype." + l.office_type) !== "officetype." + l.office_type)
     ? t("officetype." + l.office_type) : (l.office_type_full ? esc(l.office_type_full) : t("sheet.office_unknown"));
   const vline = l.verified === "approx"
@@ -726,6 +732,7 @@ function toggleVisited(n){
   if (was) delete state.visited[n];
   else { state.visited[n] = todayYMD(); delete state.planned[n]; }
   save(); refreshMarker(n); renderSheetBody(byN[n]); renderProgress(); renderGrid();
+  if (typeof rivalBoardInvalidate === "function") rivalBoardInvalidate();
   if (typeof rivalSync === "function") rivalSync();
   if (!was){
     stampPop(); stampBurst(false); checkMilestones(); toast(t("toast.stamped", { n: visitedCount() }));
@@ -1419,21 +1426,36 @@ function togglePin(n){
   }
   save(); renderGrid(); renderFavs();
 }
+let favRenderSeq = 0, favPhotoURLs = [];
 function renderFavs(){
   const row = $("favRow"), scroll = $("favScroll");
   if (!row || !scroll) return;
+  const seq = ++favRenderSeq;
+  favPhotoURLs.forEach(u => { try { URL.revokeObjectURL(u); } catch(e){} });
+  favPhotoURLs = [];
   const pinned = (state.pinned || []).map(n => byN[n]).filter(Boolean);
   if (!pinned.length){ row.style.display = "none"; return; }
   row.style.display = "block";
-  scroll.innerHTML = pinned.map(l => {
-    const photo = (state.photos && state.photos[l.n]) ? '<img src="' + state.photos[l.n] + '" alt="">' : "✉";
-    return '<div class="recent-item" data-n="' + l.n + '"><div class="recent-ring" style="position:relative"><div>' + photo + '</div>' +
+  scroll.innerHTML = pinned.map(l =>
+    '<div class="recent-item" data-n="' + l.n + '"><div class="recent-ring" style="position:relative"><div data-fph="' + l.n + '">✉</div>' +
       '<span style="position:absolute;top:-4px;right:-4px;font-size:16px">📌</span></div>' +
-      '<div class="recent-name">' + esc(dispName(l).split(" ")[0]) + '</div></div>';
-  }).join("");
+      '<div class="recent-name">' + esc(dispName(l).split(" ")[0]) + '</div></div>'
+  ).join("");
   scroll.querySelectorAll(".recent-item").forEach(el => {
     el.onclick = () => { openLocation(+el.dataset.n); buzz(8); };
   });
+  /* real stamp photos from IndexedDB, same store Recent uses */
+  pinned.forEach(l => { photoGet(l.n).then(rec => {
+    const blob = rec && (rec.thumb || rec.full);
+    if (!blob) return;
+    const u = URL.createObjectURL(blob);
+    const box = (seq === favRenderSeq) ? scroll.querySelector('[data-fph="' + l.n + '"]') : null;
+    if (!box){ try { URL.revokeObjectURL(u); } catch(e){} return; }
+    favPhotoURLs.push(u);
+    const img = document.createElement("img");
+    img.src = u; img.alt = ""; img.loading = "lazy"; img.decoding = "async";
+    box.textContent = ""; box.appendChild(img);
+  }).catch(() => {}); });
 }
 
 /* ================= Weekly leagues ================= */
@@ -2482,6 +2504,7 @@ $("btnExport").onclick = () => {
 };
 $("fileImport").addEventListener("change", e => {
   const f = e.target.files[0]; if (!f) return;
+  if (f.size > 2 * 1024 * 1024){ toast(t("toast.backup_too_big")); e.target.value = ""; return; }
   const r = new FileReader();
   r.onload = () => { try{
       const j = JSON.parse(r.result); const s = j.state || j;
@@ -2500,18 +2523,22 @@ $("fileImport").addEventListener("change", e => {
       const newV = Object.keys(s.visited).length;
       if (!confirm(t("confirm.import", {a:curV, b:newV}))) return;
       // keep previous state for Undo
-      const prev = JSON.parse(JSON.stringify({ visited:state.visited, planned:state.planned, theme:state.theme, milestones:state.milestones }));
+      const prev = JSON.parse(JSON.stringify({ visited:state.visited, planned:state.planned, theme:state.theme, milestones:state.milestones, pinned:state.pinned || [], lang:state.lang }));
       state.visited = s.visited || {}; state.planned = s.planned || {};
       Object.keys(state.visited).forEach(k => delete state.planned[k]);
       if (s.theme === "light" || s.theme === "dark") state.theme = s.theme; state.milestones = s.milestones || [];
-      save(); applyTheme(); LOCATIONS.forEach(l => refreshMarker(l.n));
-      renderProgress(); renderGrid(); renderDistricts(); renderPhotoMeter();
+      /* favorites + language round-trip; sharePhotos is never imported, sharing stays this device's choice */
+      if (Array.isArray(s.pinned)) state.pinned = s.pinned.filter(n => Number.isInteger(n) && n >= 1 && n <= 100).slice(0, 3);
+      if (s.lang === "en" || s.lang === "kn") state.lang = s.lang;
+      save(); applyTheme(); applyLang(); LOCATIONS.forEach(l => refreshMarker(l.n));
+      renderProgress(); renderGrid(); renderDistricts(); renderPhotoMeter(); renderFavs(); renderRecent();
       rivalSync();
       toast(t("toast.imported"), () => {
         state.visited = prev.visited; state.planned = prev.planned;
         state.theme = prev.theme; state.milestones = prev.milestones;
-        save(); applyTheme(); LOCATIONS.forEach(l => refreshMarker(l.n));
-        renderProgress(); renderGrid(); renderDistricts();
+        state.pinned = prev.pinned; state.lang = prev.lang;
+        save(); applyTheme(); applyLang(); LOCATIONS.forEach(l => refreshMarker(l.n));
+        renderProgress(); renderGrid(); renderDistricts(); renderFavs(); renderRecent();
       });
     }catch(err){ console.error("import:", err && err.message); toast(t("toast.unreadable_file")); } e.target.value = ""; };
   r.readAsText(f);
@@ -2560,7 +2587,7 @@ function applyLang(){
   // re-render dynamic content
   if (typeof renderGrid === "function") renderGrid();
   if (typeof renderDistricts === "function") renderDistricts();
-  if (typeof renderRivals === "function" && rivalProfile) renderRivals();
+  if (typeof renderRivals === "function" && rivalProfile) renderRivals(true);
   if (typeof renderPhotoMeter === "function") renderPhotoMeter();
   if (typeof renderRecent === "function") renderRecent();
   if (typeof refreshTermBanner === "function") refreshTermBanner();
@@ -2726,7 +2753,7 @@ async function rivalUpload(){
       try { localStorage.setItem("sq_rivals_uploaded", "1"); } catch(e){}
       renderRivalJoinState();
       toast(t("rivals.uploaded_toast"));
-      renderRivals();
+      renderRivals(true);
     } else {
       toast(t("rivals.upload_failed"));
     }
@@ -2805,7 +2832,7 @@ async function rivalLeave(){
   } catch(_){}
   rivalUser = null; rivalProfile = null;
   renderRivalJoinState();
-  renderRivals();
+  renderRivals(true);
   if (btn) btn.disabled = false;
   toast(t("rivals.left_toast"));
 }
@@ -3155,7 +3182,7 @@ async function rivalTerminateAccount(){
   rivalUser = null; rivalProfile = null;
   renderTermBanner(null);
   renderRivalJoinState();
-  renderRivals();
+  renderRivals(true);
   return true;
 }
 { const _teb = $("termExportBtn"); if (_teb) _teb.onclick = () => { const b = $("btnExport"); if (b) b.click(); }; }
@@ -3200,7 +3227,10 @@ function buildRivalRow(r, i, avatarBg){
   row.appendChild(medal); row.appendChild(av); row.appendChild(mid); row.appendChild(count);
   return row;
 }
-async function renderRivals(){
+let rivalBoardCache = { mode: null, at: 0 };
+const RIVAL_BOARD_TTL_MS = 45000;
+function rivalBoardInvalidate(){ rivalBoardCache.at = 0; }
+async function renderRivals(force){
   /* the leaderboard is public: load the library only (no auth, no user data)
      so anyone can view it without joining */
   if (!navigator.onLine){
@@ -3212,7 +3242,7 @@ async function renderRivals(){
     el.textContent = "";
     const note = document.createElement("div");
     note.className = "note"; note.textContent = t("rivals.offline");
-    el.appendChild(note); el.appendChild(retryBtn(() => renderRivals()));
+    el.appendChild(note); el.appendChild(retryBtn(() => renderRivals(true)));
     return;
   }
   await rivalEnsureLib();
@@ -3233,7 +3263,16 @@ async function renderRivals(){
   }
   if (!sbReady()){
     $("rivalBoard").innerHTML = '<div class="note">'+t("rivals.not_connected")+'</div>';
-    $("rivalBoard").appendChild(retryBtn(() => renderRivals()));
+    $("rivalBoard").appendChild(retryBtn(() => renderRivals(true)));
+    return;
+  }
+  /* rare-change cache: reopening Rivals or flipping league mode back within
+     45s reuses the board already on screen instead of refetching 2-5 queries.
+     Own marks and explicit actions invalidate/force, so counts never go stale
+     after marking. */
+  if (!force && rivalBoardCache.mode === leagueMode && Date.now() - rivalBoardCache.at < RIVAL_BOARD_TTL_MS
+      && $("rivalBoard").children.length && !$("rivalBoard").querySelector(".skel-row")){
+    renderLeagueToggle();
     return;
   }
   try {
@@ -3284,14 +3323,20 @@ async function renderRivals(){
           el.appendChild(row);
         });
       }
+      rivalBoardCache = { mode: leagueMode, at: Date.now() };
       return;
     }
     /* ALL TIME: everyone stays at their max collected, no inactivity filter. A name only leaves 5 days after 100 of 100. */
-    const { data: board, error: bErr } = await sb.from("leaderboard").select("*").order("stamps", { ascending: false }).limit(100);
+    const [boardRes, progRes, linksRes] = await Promise.all([
+      sb.from("leaderboard").select("*").order("stamps", { ascending: false }).limit(100),
+      sb.from("progress").select("user_id, visited_dates").limit(500),
+      rivalUser ? sb.from("friend_links").select("friend_id").eq("user_id", rivalUser.id) : Promise.resolve({ data: null })
+    ]);
+    const { data: board, error: bErr } = boardRes;
     if (bErr) throw bErr;
     let shown = board || [];
     try {
-      const { data: allProg } = await sb.from("progress").select("user_id, visited_dates").limit(500);
+      const allProg = progRes.data;
       const done = {}; /* user -> true once their 5 days after 100/100 are over (their own device deletes the account too; this hides them even if it never opens the app) */
       (allProg || []).forEach(p => {
         const dates = p.visited_dates && typeof p.visited_dates === "object" ? p.visited_dates : null;
@@ -3314,7 +3359,7 @@ async function renderRivals(){
     }
     // friends list: all friends, at their max collected (no 7-day drop on All Time)
     if (rivalUser){
-      const { data: links } = await sb.from("friend_links").select("friend_id").eq("user_id", rivalUser.id);
+      const links = linksRes.data;
       const fids = (links || []).map(l => l.friend_id);
       const fel = $("rivalFriends");
       fel.textContent = "";
@@ -3323,8 +3368,10 @@ async function renderRivals(){
         empty.className = "note"; empty.textContent = t("rivals.no_friends");
         fel.appendChild(empty);
       } else {
-        const { data: fps } = await sb.from("profiles").select("id,display_name,friend_code").in("id", fids);
-        const { data: fpr } = await sb.from("progress").select("user_id,visited").in("user_id", fids);
+        const [{ data: fps }, { data: fpr }] = await Promise.all([
+          sb.from("profiles").select("id,display_name,friend_code").in("id", fids),
+          sb.from("progress").select("user_id,visited").in("user_id", fids)
+        ]);
         const pmap = {}; (fpr || []).forEach(p => pmap[p.user_id] = (p.visited || []).length);
         (fps || []).sort((a,b) => (pmap[b.id] || 0) - (pmap[a.id] || 0)).forEach(f => {
           f.stamps = pmap[f.id] || 0;
@@ -3332,12 +3379,14 @@ async function renderRivals(){
         });
       }
     }
+    rivalBoardCache = { mode: leagueMode, at: Date.now() };
   } catch(e){
+    rivalBoardInvalidate();
     const el = $("rivalBoard");
     el.textContent = "";
     const err = document.createElement("div");
     err.className = "note"; err.textContent = t("rivals.load_error");
-    el.appendChild(err); el.appendChild(retryBtn(() => renderRivals()));
+    el.appendChild(err); el.appendChild(retryBtn(() => renderRivals(true)));
   }
 }
 function escapeHtml(s){ return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
@@ -3348,7 +3397,7 @@ $("rivalAddBtn").onclick = async () => {
   const { data: f } = await sb.from("profiles").select("id,display_name").eq("friend_code", code).maybeSingle();
   if (!f){ toast(t("toast.not_found")); return; }
   const { error } = await sb.from("friend_links").upsert({ user_id: rivalUser.id, friend_id: f.id });
-  if (!error){ $("rivalCodeInput").value = ""; toast(t("rivals.added", { name: f.display_name || t("rivals.collector") })); renderRivals(); }
+  if (!error){ $("rivalCodeInput").value = ""; toast(t("rivals.added", { name: f.display_name || t("rivals.collector") })); renderRivals(true); }
   else toast(t("toast.already_added"));
 };
 let rsReleaseTrap = null;
@@ -3365,14 +3414,16 @@ async function openRivalProfile(uid){
   loading.className = "note"; loading.textContent = t("rivals.loading");
   grid.appendChild(loading);
   try {
-    const { data: prof } = await sb.from("profiles").select("display_name,friend_code").eq("id", uid).maybeSingle();
-    const { data: prog } = await sb.from("progress").select("visited").eq("user_id", uid).maybeSingle();
+    const [{ data: prof }, { data: prog }, filesRes] = await Promise.all([
+      sb.from("profiles").select("display_name,friend_code").eq("id", uid).maybeSingle(),
+      sb.from("progress").select("visited").eq("user_id", uid).maybeSingle(),
+      sb.storage.from("quest-photos").list(uid, { limit: 100 })
+    ]);
     const visited = (prog && prog.visited) || [];
     $("rsAvatar").textContent = String(prof.display_name || t("rivals.collector")).slice(0,1).toUpperCase();
     $("rsName").textContent = prof.display_name || t("rivals.collector");
     $("rsStats").textContent = t("rivals.stamps", { n: visited.length });
-    // list their photos from storage
-    const { data: files } = await sb.storage.from("quest-photos").list(uid, { limit: 100 });
+    const files = filesRes.data;
     grid.textContent = "";
     if (!files || !files.length){
       const empty = document.createElement("div");
