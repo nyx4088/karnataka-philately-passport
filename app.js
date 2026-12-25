@@ -449,6 +449,12 @@ $("sheetClose").onclick = closeSheet;
     const i = snaps.indexOf(sheet.dataset.snap); setSnap(snaps[(i+1)%3]); } });
 })();
 
+/* stamp reference thumbnails: WebP first (32% smaller), JPG fallback for old browsers */
+function stampThumb(file, alt){
+  const webp = file.replace(/\.jpe?g$/i, ".webp");
+  return '<picture><source srcset="assets/stamps/'+esc(webp)+'" type="image/webp">' +
+    '<img class="stamp-thumb" src="assets/stamps/'+esc(file)+'" alt="'+esc(alt)+'" loading="lazy" decoding="async" width="56"></picture>';
+}
 function openLocation(n, opts){
   opts = opts || {};
   const l = byN[n]; if (!l) return;
@@ -485,8 +491,8 @@ function renderSheetBody(l){
   const old = sheet.querySelector(".stamp-pop"); if (old) old.remove();
   let ppc = "";
   if (l.ppc) ppc = '<div class="kv"><span class="k">CANCELLATION</span><span class="v">'+esc(l.ppc.motif)+'<span class="sub">Introduced '+esc(l.ppc.introduced)+'</span></span></div>';
-  const bestStamp = l.bestStamp ? '<div class="kv"><span class="k">'+esc(t("sheet.best_stamp"))+'</span>'+(l.stampImg ? '<img class="stamp-thumb" src="assets/stamps/'+esc(l.stampImg)+'" alt="'+esc(l.bestStamp)+'" loading="lazy">' : '')+'<span class="v">'+esc(l.bestStamp)+'<span class="sub">'+esc(t("sheet.best_stamp_sub"))+'</span></span></div>' : '';
-  const communityStamp = l.communityStamp ? '<div class="kv community"><span class="k">'+esc(t("sheet.community_stamp"))+'</span>'+(l.communityStampImg ? '<img class="stamp-thumb" src="assets/stamps/'+esc(l.communityStampImg)+'" alt="'+esc(l.communityStamp)+'" loading="lazy">' : '')+'<span class="v">'+esc(l.communityStamp)+'</span></div>' : '';
+  const bestStamp = l.bestStamp ? '<div class="kv"><span class="k">'+esc(t("sheet.best_stamp"))+'</span>'+(l.stampImg ? stampThumb(l.stampImg, l.bestStamp) : '')+'<span class="v">'+esc(l.bestStamp)+'<span class="sub">'+esc(t("sheet.best_stamp_sub"))+'</span></span></div>' : '';
+  const communityStamp = l.communityStamp ? '<div class="kv community"><span class="k">'+esc(t("sheet.community_stamp"))+'</span>'+(l.communityStampImg ? stampThumb(l.communityStampImg, l.communityStamp) : '')+'<span class="v">'+esc(l.communityStamp)+'</span></div>' : '';
   const office = (l.office_type && t("officetype." + l.office_type) !== "officetype." + l.office_type)
     ? t("officetype." + l.office_type) : (l.office_type_full ? esc(l.office_type_full) : t("sheet.office_unknown"));
   const vline = l.verified === "approx"
@@ -1419,21 +1425,36 @@ function togglePin(n){
   }
   save(); renderGrid(); renderFavs();
 }
+let favRenderSeq = 0, favPhotoURLs = [];
 function renderFavs(){
   const row = $("favRow"), scroll = $("favScroll");
   if (!row || !scroll) return;
+  const seq = ++favRenderSeq;
+  favPhotoURLs.forEach(u => { try { URL.revokeObjectURL(u); } catch(e){} });
+  favPhotoURLs = [];
   const pinned = (state.pinned || []).map(n => byN[n]).filter(Boolean);
   if (!pinned.length){ row.style.display = "none"; return; }
   row.style.display = "block";
-  scroll.innerHTML = pinned.map(l => {
-    const photo = (state.photos && state.photos[l.n]) ? '<img src="' + state.photos[l.n] + '" alt="">' : "✉";
-    return '<div class="recent-item" data-n="' + l.n + '"><div class="recent-ring" style="position:relative"><div>' + photo + '</div>' +
+  scroll.innerHTML = pinned.map(l =>
+    '<div class="recent-item" data-n="' + l.n + '"><div class="recent-ring" style="position:relative"><div data-fph="' + l.n + '">✉</div>' +
       '<span style="position:absolute;top:-4px;right:-4px;font-size:16px">📌</span></div>' +
-      '<div class="recent-name">' + esc(dispName(l).split(" ")[0]) + '</div></div>';
-  }).join("");
+      '<div class="recent-name">' + esc(dispName(l).split(" ")[0]) + '</div></div>'
+  ).join("");
   scroll.querySelectorAll(".recent-item").forEach(el => {
     el.onclick = () => { openLocation(+el.dataset.n); buzz(8); };
   });
+  /* real stamp photos from IndexedDB, same store Recent uses */
+  pinned.forEach(l => { photoGet(l.n).then(rec => {
+    const blob = rec && (rec.thumb || rec.full);
+    if (!blob) return;
+    const u = URL.createObjectURL(blob);
+    const box = (seq === favRenderSeq) ? scroll.querySelector('[data-fph="' + l.n + '"]') : null;
+    if (!box){ try { URL.revokeObjectURL(u); } catch(e){} return; }
+    favPhotoURLs.push(u);
+    const img = document.createElement("img");
+    img.src = u; img.alt = ""; img.loading = "lazy"; img.decoding = "async";
+    box.textContent = ""; box.appendChild(img);
+  }).catch(() => {}); });
 }
 
 /* ================= Weekly leagues ================= */
@@ -2482,6 +2503,7 @@ $("btnExport").onclick = () => {
 };
 $("fileImport").addEventListener("change", e => {
   const f = e.target.files[0]; if (!f) return;
+  if (f.size > 2 * 1024 * 1024){ toast(t("toast.backup_too_big")); e.target.value = ""; return; }
   const r = new FileReader();
   r.onload = () => { try{
       const j = JSON.parse(r.result); const s = j.state || j;
@@ -2500,18 +2522,22 @@ $("fileImport").addEventListener("change", e => {
       const newV = Object.keys(s.visited).length;
       if (!confirm(t("confirm.import", {a:curV, b:newV}))) return;
       // keep previous state for Undo
-      const prev = JSON.parse(JSON.stringify({ visited:state.visited, planned:state.planned, theme:state.theme, milestones:state.milestones }));
+      const prev = JSON.parse(JSON.stringify({ visited:state.visited, planned:state.planned, theme:state.theme, milestones:state.milestones, pinned:state.pinned || [], lang:state.lang }));
       state.visited = s.visited || {}; state.planned = s.planned || {};
       Object.keys(state.visited).forEach(k => delete state.planned[k]);
       if (s.theme === "light" || s.theme === "dark") state.theme = s.theme; state.milestones = s.milestones || [];
-      save(); applyTheme(); LOCATIONS.forEach(l => refreshMarker(l.n));
-      renderProgress(); renderGrid(); renderDistricts(); renderPhotoMeter();
+      /* favorites + language round-trip; sharePhotos is never imported, sharing stays this device's choice */
+      if (Array.isArray(s.pinned)) state.pinned = s.pinned.filter(n => Number.isInteger(n) && n >= 1 && n <= 100).slice(0, 3);
+      if (s.lang === "en" || s.lang === "kn") state.lang = s.lang;
+      save(); applyTheme(); applyLang(); LOCATIONS.forEach(l => refreshMarker(l.n));
+      renderProgress(); renderGrid(); renderDistricts(); renderPhotoMeter(); renderFavs(); renderRecent();
       rivalSync();
       toast(t("toast.imported"), () => {
         state.visited = prev.visited; state.planned = prev.planned;
         state.theme = prev.theme; state.milestones = prev.milestones;
-        save(); applyTheme(); LOCATIONS.forEach(l => refreshMarker(l.n));
-        renderProgress(); renderGrid(); renderDistricts();
+        state.pinned = prev.pinned; state.lang = prev.lang;
+        save(); applyTheme(); applyLang(); LOCATIONS.forEach(l => refreshMarker(l.n));
+        renderProgress(); renderGrid(); renderDistricts(); renderFavs(); renderRecent();
       });
     }catch(err){ console.error("import:", err && err.message); toast(t("toast.unreadable_file")); } e.target.value = ""; };
   r.readAsText(f);
