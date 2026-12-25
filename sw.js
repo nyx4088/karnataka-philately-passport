@@ -1,8 +1,9 @@
-const CACHE = "stampquest-v88";
+const CACHE = "stampquest-v89";
 const SHELL = [
   "./",
   "index.html",
   "offline.html",
+  "guide.html",
   "manifest.json",
   "vendor/bundle.css",
   "vendor/leaflet.js",
