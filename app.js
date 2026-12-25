@@ -732,6 +732,7 @@ function toggleVisited(n){
   if (was) delete state.visited[n];
   else { state.visited[n] = todayYMD(); delete state.planned[n]; }
   save(); refreshMarker(n); renderSheetBody(byN[n]); renderProgress(); renderGrid();
+  if (typeof rivalBoardInvalidate === "function") rivalBoardInvalidate();
   if (typeof rivalSync === "function") rivalSync();
   if (!was){
     stampPop(); stampBurst(false); checkMilestones(); toast(t("toast.stamped", { n: visitedCount() }));
@@ -2586,7 +2587,7 @@ function applyLang(){
   // re-render dynamic content
   if (typeof renderGrid === "function") renderGrid();
   if (typeof renderDistricts === "function") renderDistricts();
-  if (typeof renderRivals === "function" && rivalProfile) renderRivals();
+  if (typeof renderRivals === "function" && rivalProfile) renderRivals(true);
   if (typeof renderPhotoMeter === "function") renderPhotoMeter();
   if (typeof renderRecent === "function") renderRecent();
   if (typeof refreshTermBanner === "function") refreshTermBanner();
@@ -2752,7 +2753,7 @@ async function rivalUpload(){
       try { localStorage.setItem("sq_rivals_uploaded", "1"); } catch(e){}
       renderRivalJoinState();
       toast(t("rivals.uploaded_toast"));
-      renderRivals();
+      renderRivals(true);
     } else {
       toast(t("rivals.upload_failed"));
     }
@@ -2831,7 +2832,7 @@ async function rivalLeave(){
   } catch(_){}
   rivalUser = null; rivalProfile = null;
   renderRivalJoinState();
-  renderRivals();
+  renderRivals(true);
   if (btn) btn.disabled = false;
   toast(t("rivals.left_toast"));
 }
@@ -3181,7 +3182,7 @@ async function rivalTerminateAccount(){
   rivalUser = null; rivalProfile = null;
   renderTermBanner(null);
   renderRivalJoinState();
-  renderRivals();
+  renderRivals(true);
   return true;
 }
 { const _teb = $("termExportBtn"); if (_teb) _teb.onclick = () => { const b = $("btnExport"); if (b) b.click(); }; }
@@ -3226,7 +3227,10 @@ function buildRivalRow(r, i, avatarBg){
   row.appendChild(medal); row.appendChild(av); row.appendChild(mid); row.appendChild(count);
   return row;
 }
-async function renderRivals(){
+let rivalBoardCache = { mode: null, at: 0 };
+const RIVAL_BOARD_TTL_MS = 45000;
+function rivalBoardInvalidate(){ rivalBoardCache.at = 0; }
+async function renderRivals(force){
   /* the leaderboard is public: load the library only (no auth, no user data)
      so anyone can view it without joining */
   if (!navigator.onLine){
@@ -3238,7 +3242,7 @@ async function renderRivals(){
     el.textContent = "";
     const note = document.createElement("div");
     note.className = "note"; note.textContent = t("rivals.offline");
-    el.appendChild(note); el.appendChild(retryBtn(() => renderRivals()));
+    el.appendChild(note); el.appendChild(retryBtn(() => renderRivals(true)));
     return;
   }
   await rivalEnsureLib();
@@ -3259,7 +3263,16 @@ async function renderRivals(){
   }
   if (!sbReady()){
     $("rivalBoard").innerHTML = '<div class="note">'+t("rivals.not_connected")+'</div>';
-    $("rivalBoard").appendChild(retryBtn(() => renderRivals()));
+    $("rivalBoard").appendChild(retryBtn(() => renderRivals(true)));
+    return;
+  }
+  /* rare-change cache: reopening Rivals or flipping league mode back within
+     45s reuses the board already on screen instead of refetching 2-5 queries.
+     Own marks and explicit actions invalidate/force, so counts never go stale
+     after marking. */
+  if (!force && rivalBoardCache.mode === leagueMode && Date.now() - rivalBoardCache.at < RIVAL_BOARD_TTL_MS
+      && $("rivalBoard").children.length && !$("rivalBoard").querySelector(".skel-row")){
+    renderLeagueToggle();
     return;
   }
   try {
@@ -3310,14 +3323,20 @@ async function renderRivals(){
           el.appendChild(row);
         });
       }
+      rivalBoardCache = { mode: leagueMode, at: Date.now() };
       return;
     }
     /* ALL TIME: everyone stays at their max collected, no inactivity filter. A name only leaves 5 days after 100 of 100. */
-    const { data: board, error: bErr } = await sb.from("leaderboard").select("*").order("stamps", { ascending: false }).limit(100);
+    const [boardRes, progRes, linksRes] = await Promise.all([
+      sb.from("leaderboard").select("*").order("stamps", { ascending: false }).limit(100),
+      sb.from("progress").select("user_id, visited_dates").limit(500),
+      rivalUser ? sb.from("friend_links").select("friend_id").eq("user_id", rivalUser.id) : Promise.resolve({ data: null })
+    ]);
+    const { data: board, error: bErr } = boardRes;
     if (bErr) throw bErr;
     let shown = board || [];
     try {
-      const { data: allProg } = await sb.from("progress").select("user_id, visited_dates").limit(500);
+      const allProg = progRes.data;
       const done = {}; /* user -> true once their 5 days after 100/100 are over (their own device deletes the account too; this hides them even if it never opens the app) */
       (allProg || []).forEach(p => {
         const dates = p.visited_dates && typeof p.visited_dates === "object" ? p.visited_dates : null;
@@ -3340,7 +3359,7 @@ async function renderRivals(){
     }
     // friends list: all friends, at their max collected (no 7-day drop on All Time)
     if (rivalUser){
-      const { data: links } = await sb.from("friend_links").select("friend_id").eq("user_id", rivalUser.id);
+      const links = linksRes.data;
       const fids = (links || []).map(l => l.friend_id);
       const fel = $("rivalFriends");
       fel.textContent = "";
@@ -3349,8 +3368,10 @@ async function renderRivals(){
         empty.className = "note"; empty.textContent = t("rivals.no_friends");
         fel.appendChild(empty);
       } else {
-        const { data: fps } = await sb.from("profiles").select("id,display_name,friend_code").in("id", fids);
-        const { data: fpr } = await sb.from("progress").select("user_id,visited").in("user_id", fids);
+        const [{ data: fps }, { data: fpr }] = await Promise.all([
+          sb.from("profiles").select("id,display_name,friend_code").in("id", fids),
+          sb.from("progress").select("user_id,visited").in("user_id", fids)
+        ]);
         const pmap = {}; (fpr || []).forEach(p => pmap[p.user_id] = (p.visited || []).length);
         (fps || []).sort((a,b) => (pmap[b.id] || 0) - (pmap[a.id] || 0)).forEach(f => {
           f.stamps = pmap[f.id] || 0;
@@ -3358,12 +3379,14 @@ async function renderRivals(){
         });
       }
     }
+    rivalBoardCache = { mode: leagueMode, at: Date.now() };
   } catch(e){
+    rivalBoardInvalidate();
     const el = $("rivalBoard");
     el.textContent = "";
     const err = document.createElement("div");
     err.className = "note"; err.textContent = t("rivals.load_error");
-    el.appendChild(err); el.appendChild(retryBtn(() => renderRivals()));
+    el.appendChild(err); el.appendChild(retryBtn(() => renderRivals(true)));
   }
 }
 function escapeHtml(s){ return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
@@ -3374,7 +3397,7 @@ $("rivalAddBtn").onclick = async () => {
   const { data: f } = await sb.from("profiles").select("id,display_name").eq("friend_code", code).maybeSingle();
   if (!f){ toast(t("toast.not_found")); return; }
   const { error } = await sb.from("friend_links").upsert({ user_id: rivalUser.id, friend_id: f.id });
-  if (!error){ $("rivalCodeInput").value = ""; toast(t("rivals.added", { name: f.display_name || t("rivals.collector") })); renderRivals(); }
+  if (!error){ $("rivalCodeInput").value = ""; toast(t("rivals.added", { name: f.display_name || t("rivals.collector") })); renderRivals(true); }
   else toast(t("toast.already_added"));
 };
 let rsReleaseTrap = null;
@@ -3391,14 +3414,16 @@ async function openRivalProfile(uid){
   loading.className = "note"; loading.textContent = t("rivals.loading");
   grid.appendChild(loading);
   try {
-    const { data: prof } = await sb.from("profiles").select("display_name,friend_code").eq("id", uid).maybeSingle();
-    const { data: prog } = await sb.from("progress").select("visited").eq("user_id", uid).maybeSingle();
+    const [{ data: prof }, { data: prog }, filesRes] = await Promise.all([
+      sb.from("profiles").select("display_name,friend_code").eq("id", uid).maybeSingle(),
+      sb.from("progress").select("visited").eq("user_id", uid).maybeSingle(),
+      sb.storage.from("quest-photos").list(uid, { limit: 100 })
+    ]);
     const visited = (prog && prog.visited) || [];
     $("rsAvatar").textContent = String(prof.display_name || t("rivals.collector")).slice(0,1).toUpperCase();
     $("rsName").textContent = prof.display_name || t("rivals.collector");
     $("rsStats").textContent = t("rivals.stamps", { n: visited.length });
-    // list their photos from storage
-    const { data: files } = await sb.storage.from("quest-photos").list(uid, { limit: 100 });
+    const files = filesRes.data;
     grid.textContent = "";
     if (!files || !files.length){
       const empty = document.createElement("div");
